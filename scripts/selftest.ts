@@ -31,6 +31,11 @@ import { DECKS_DIR, KNOWLEDGE_DIR, ROOT } from '../src/lib/paths';
 import { buildPowerPoint } from '../src/lib/powerpoint/export';
 import { analyse, matchLayouts, readTemplateInfo, removeTemplate, saveMapping, saveTemplate } from '../src/lib/powerpoint/template';
 import { readPackage } from '../src/lib/powerpoint/ooxml';
+import { checkDecision } from '../src/lib/brand/guidelines/agent';
+import { applyDecision } from '../src/lib/brand/guidelines/apply';
+import { decisionSchema } from '../src/lib/brand/guidelines/decision';
+import { colourCodes, parseFontName, readGuidelines } from '../src/lib/brand/guidelines/read';
+import { restoreSnapshot } from '../src/lib/brand/design';
 
 let passed = 0;
 const check = (name: string, fn: () => void) => {
@@ -564,6 +569,88 @@ void (async () => {
     }
     passed += 1;
     console.log('ok  a brand’s PowerPoint template is matched to the slide types and filled to make a valid download');
+  }
+  {
+    // A fictional brand book: the logo appears on the cover, on its own page, in versions, in a
+    // clear-space diagram, distorted on a "don't" page and in every footer.
+    assert.deepEqual(parseFontName('AAAAAA+SourceSerif4Roman-12pt'), { family: 'Source Serif 4', weight: 400, italic: false });
+    assert.deepEqual(parseFontName('GothamBook'), { family: 'Gotham', weight: 400, italic: false });
+    assert.deepEqual(parseFontName('HelveticaNeue-BoldItalic'), { family: 'Helvetica Neue', weight: 700, italic: true });
+    assert.equal(parseFontName('ArialMT').family, 'Arial');
+    assert.deepEqual(colourCodes('HEX 0e6b63, R 20 G 38 B 43 and rgb(242, 165, 65)').sort(), ['#0E6B63', '#14262B', '#F2A541']);
+
+    const bytes = new Uint8Array(fs.readFileSync(path.join(ROOT, 'scripts', 'fixtures', 'test-guidelines.pdf')));
+    const reading = await readGuidelines(bytes);
+    const lockup = reading.candidates.find((c) => c.page === 4 && c.parts?.length === 2);
+    assert.ok(lockup, 'the symbol and wordmark on the primary logo page are found as one logo');
+    assert.deepEqual([...lockup.colours].sort(), ['#0E6B63', '#14262B', '#F2A541']);
+    assert.match(lockup.mono!, /fill-rule="evenodd"/, 'in one colour, the sun on the circle becomes a cut-out');
+    assert.ok(reading.candidates.filter((c) => c.page === 4).some((c) => c.alsoOn.length >= 9), 'the footer logo is recognised as repeated');
+    assert.equal(reading.pages[7].swatches.length, 6);
+    assert.ok(reading.pages[7].swatches.every((sw) => sw.label.includes(sw.colour)), 'each swatch carries the code printed beside it');
+    assert.equal(reading.pages[3].heading, 'Our primary logo');
+    assert.ok(reading.fonts.some((f) => f.family === 'Montserrat' && f.weights.includes(700)));
+    assert.ok(reading.fonts.some((f) => f.family === 'Source Serif 4'));
+
+    const decision = decisionSchema.parse({
+      summary: 'A complete brand book.',
+      logo: { page: 4, primary: [lockup.id], why: 'The primary logo page.' },
+      palettes: [
+        {
+          label: 'Fjord',
+          page: 8,
+          colours: { dark: '#14262B', onDark: '#FFFFFF', accent: '#F2A541', onAccent: '#14262B', light: '#E8EFEE', paper: '#FFFFFF', tint: '#F6F1E7', ink: '#14262B', muted: '#6B7A7D', line: '#E8EFEE' },
+        },
+      ],
+      fonts: { headline: { family: 'Montserrat', weight: 700, page: 9 }, body: { family: 'Source Serif 4', weight: 400, page: 9 } },
+      type: { headingCase: 'as written', headingTracking: -10, labelFont: 'headline', labelCase: 'capitals', labelTracking: 120 },
+      design: { look: 'clean', cover: 'dark', corners: 'square', why: 'Calm layouts.' },
+      guide: `## Voice\nWarm and plain. Never invent facts, figures, names or quotes.\n\n## Logo\n${'Use the full-colour logo on light backgrounds. '.repeat(10)}`,
+      notes: [],
+    });
+    const onGoogle = async (family: string) =>
+      ['montserrat', 'sourceserif4', 'arimo'].includes(family.toLowerCase().replace(/[^a-z0-9]/g, ''))
+        ? { family, dir: 'ofl/x', files: [{ filename: 'x.ttf', style: 'normal' as const, weight: 400 }], axis: null, category: 'SANS_SERIF' }
+        : null;
+    assert.deepEqual(await checkDecision(decision, reading, onGoogle), []);
+    const wrong = await checkDecision(
+      {
+        ...decision,
+        logo: { ...decision.logo, primary: ['P7-A'] },
+        palettes: [{ ...decision.palettes[0], colours: { ...decision.palettes[0].colours, ink: '#F2A541' } }],
+        fonts: { ...decision.fonts, body: { family: 'Gotham', weight: 400, page: 9 } },
+      },
+      reading,
+      onGoogle,
+    );
+    assert.ok(wrong.some((p) => p.includes('page 4')), 'a logo from another page is refused');
+    assert.ok(wrong.some((p) => p.includes('contrast')), 'unreadable text colours are refused');
+    assert.ok(wrong.some((p) => p.includes('Gotham is not on Google Fonts')), 'a font that cannot be downloaded needs a substitute');
+
+    // Applied to a new brand without fetching fonts (marked as unavailable), then undone.
+    const id = createBrand({ name: 'Guidelines Test', tagline: '', website: '' });
+    try {
+      const unavailable = new Map([['montserrat', null], ['sourceserif4', null]]);
+      const applied = await applyDecision(id, decision, reading, bytes, unavailable, () => {});
+      const after = designData(id);
+      assert.match(after.logo.wordmarkColour ?? '', /#0E6B63/);
+      assert.match(after.logo.wordmark, /currentColor/);
+      assert.match(after.logo.mark, /evenodd/, 'the symbol is taken from the logo, with its cut-out');
+      assert.deepEqual(after.palettes.map((p) => p.label), ['Fjord']);
+      assert.equal(after.design.look, 'clean');
+      assert.equal(after.design.headings, 'heavy');
+      assert.deepEqual(after.type, { headingWeight: 700, headingCase: 'none', headingTracking: -0.01, labelCase: 'upper', labelTracking: 0.12, labelFont: 'headline' });
+      assert.ok(applied.fonts.every((f) => f.how === 'kept') && applied.notes.some((n) => n.includes('Upload the Source Serif 4')));
+      const undone = restoreSnapshot(id);
+      assert.equal(undone.logo.wordmarkColour, undefined);
+      assert.deepEqual(undone.type, {});
+      assert.ok(undone.palettes.every((p) => p.source?.startsWith('the starter set')));
+    } finally {
+      deleteBrand(id);
+      for (const t of listTrash().filter((x) => x.brandId === id)) fs.rmSync(path.join(TRASH_DIR, t.id), { recursive: true, force: true });
+    }
+    passed += 1;
+    console.log('ok  guidelines are read page by page, the decision is checked, applied and can be undone');
   }
   console.log(`\n${passed} checks passed`);
 })().catch((err) => {

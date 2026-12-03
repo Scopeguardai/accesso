@@ -69,6 +69,21 @@ Key files added in this stretch: `src/lib/brand/{assets,design,create,import,imp
 - A logo with its own colours keeps them on every slide, dark ones included; offered but not built: colour on light backgrounds and one colour on dark, automatically. Logos found in PDFs come out in one colour. Typed (not outlined) wordmarks in a PDF are not found.
 - Decks are JSON files on one machine; agent runs live in the web process.
 
+## Guidelines set the brand up (3 December, evening)
+
+The owner asked that a guidelines PDF give one confident logo (from the right place, as SVG), colours,
+typography (fonts and spacing), layout and rules, applied straight to the design system with no choosing.
+Built in `src/lib/brand/guidelines/` (read, render, fonts, decision, agent, apply, applied), routes
+`/api/design/import` (PDFs now go here), `/api/design/import/undo`, `/api/design/type`, and the
+`TypeSettings` and `AppliedCard` screens. Tested here with a fictional 12-page brand book
+(`scripts/fixtures/test-guidelines.pdf`, Montserrat and Source Serif 4, both OFL): reading, page pictures,
+logo previews, font lookup and download, applying a hand-written decision, the slides (colour logo on light,
+reversed on dark, headline font, type settings), the result card and Undo. **The agent itself has not run
+here (no API key)**, so its choices on real guidelines are untested. Known limits: a wordmark typed in live
+text rather than drawn is not found as a drawing; a logo that is a placed picture is traced from the page
+render; gradients in logos are lost; commercial fonts get a free stand-in until their files are uploaded;
+the old one-colour logo gallery for PDFs is gone (websites keep it). Website links keep the old proposal flow.
+
 ## PowerPoint export (3 December)
 
 The owner asked for the "brand → shared slide types → presentations" framework, with each brand

@@ -31,6 +31,21 @@ const Svg = ({ markup, className }: { markup: string; className: string }) => (
   <span className={className} aria-hidden="true" dangerouslySetInnerHTML={{ __html: markup }} />
 );
 
+/**
+ * The logo. With a full-colour version, both are drawn and the slide's background
+ * decides which shows: colour on light backgrounds, one colour on dark ones and photos.
+ */
+function Logo({ brand, which, className }: { brand: Brand; which: 'wordmark' | 'mark'; className: string }) {
+  const colour = which === 'wordmark' ? brand.svg.wordmarkColour : brand.svg.markColour;
+  if (!colour) return <Svg markup={brand.svg[which]} className={className} />;
+  return (
+    <span className={className} aria-hidden="true">
+      <span className="logo-c" dangerouslySetInnerHTML={{ __html: colour }} />
+      <span className="logo-m" dangerouslySetInnerHTML={{ __html: brand.svg[which] }} />
+    </span>
+  );
+}
+
 const Label = ({ children }: { children?: ReactNode }) =>
   children ? <p className="label">{children}</p> : null;
 
@@ -42,7 +57,7 @@ function body(slide: Slide, ctx: Ctx): { bleed?: ReactNode; content: ReactNode }
         content: (
           <>
             <h1 className="cover-logo">
-              <Svg markup={brand.svg.wordmark} className="logo" />
+              <Logo brand={brand} which="wordmark" className="logo" />
               <span className="sr-only">{brand.name}</span>
             </h1>
             {slide.title && <p className="cover-title">{slide.title}</p>}
@@ -250,7 +265,7 @@ function body(slide: Slide, ctx: Ctx): { bleed?: ReactNode; content: ReactNode }
         bleed: <span className="pattern" aria-hidden="true" />,
         content: (
           <>
-            <Svg markup={brand.svg.wordmark} className="logo closing-logo" />
+            <Logo brand={brand} which="wordmark" className="logo closing-logo" />
             <h2 className="closing-title">{slide.title}</h2>
             {slide.contacts && slide.contacts.length > 0 && (
               <ul className="contacts">
@@ -280,8 +295,8 @@ function SlideView({ slide, brand, index }: { slide: Slide; brand: Brand; index:
     >
       {bleed}
       <div className="rail">
-        <Svg markup={brand.svg.mark} className="rail-mark" />
-        <Svg markup={brand.svg.wordmark} className="rail-word" />
+        <Logo brand={brand} which="mark" className="rail-mark" />
+        <Logo brand={brand} which="wordmark" className="rail-word" />
         <span className="rail-copy mono">{brand.copyright}</span>
       </div>
       <div className="stage">{content}</div>
@@ -295,9 +310,19 @@ export default function DeckView({ deck, brand }: { deck: Deck; brand: Brand }) 
   const p = paletteFor(brand, deck.palette);
   const font = (f: Brand['fonts']['sans']) =>
     `@font-face{font-family:"${f.family}";src:url("${brand.assetBase}/${f.file}") format("${cssFontFormat(f.file)}");font-weight:${f.weight};font-display:swap}`;
+  const display = brand.fonts.display;
+  const type = brand.type ?? {};
   const vars = {
     '--sans': `"${brand.fonts.sans.family}", system-ui, sans-serif`,
     '--mono': `"${brand.fonts.mono.family}", ui-monospace, monospace`,
+    ...(display ? { '--head': `"${display.family}", "${brand.fonts.sans.family}", system-ui, sans-serif` } : {}),
+    // Type settings from the brand win over the deck design's own.
+    ...(type.headingWeight ? { '--hw': String(type.headingWeight) } : {}),
+    ...(type.headingTracking !== undefined ? { '--ht': `${type.headingTracking}em` } : {}),
+    ...(type.headingCase ? { '--h-case': type.headingCase === 'upper' ? 'uppercase' : 'none' } : {}),
+    ...(type.labelTracking !== undefined ? { '--label-track': `${type.labelTracking}em` } : {}),
+    ...(type.labelCase ? { '--l-case': type.labelCase === 'upper' ? 'uppercase' : 'none' } : {}),
+    ...(type.labelFont ? { '--detail': type.labelFont === 'headline' ? 'var(--head, var(--sans))' : type.labelFont === 'body' ? 'var(--sans)' : 'var(--mono)' } : {}),
     '--c-dark': p.dark,
     '--c-on-dark': p.onDark,
     '--c-accent': p.accent,
@@ -312,7 +337,7 @@ export default function DeckView({ deck, brand }: { deck: Deck; brand: Brand }) 
 
   return (
     <>
-      <style dangerouslySetInnerHTML={{ __html: font(brand.fonts.sans) + font(brand.fonts.mono) }} />
+      <style dangerouslySetInnerHTML={{ __html: font(brand.fonts.sans) + font(brand.fonts.mono) + (display ? font(display) : '') }} />
       <main
         className="deck"
         style={vars}

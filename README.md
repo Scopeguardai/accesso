@@ -51,6 +51,28 @@ First brand: **Fossefall**.
   chosen gets Clean. The looks live at the end of `src/components/deck.css`; the choice is
   `design` in `brand.json` (`src/lib/brand/looks.ts`). The agent that studies example
   presentations also suggests the closest look.
+- **Set up from brand guidelines** (Design system, Set up from brand guidelines; also the front page).
+  A guidelines PDF (uploaded, from the brand folder, or a link) is read page by page without the agent
+  (`src/lib/brand/guidelines/read.ts`): the text with the real embedded font names, every drawing that
+  could be the logo in its own colours with where it sits (symbol and wordmark set together are joined
+  into one lockup; a drawing repeated on many pages is marked as a header or footer), embedded pictures,
+  colour swatches with the codes printed beside them, and colour codes in the text. The agent
+  (`guidelines/agent.ts`) gets an index of pages and the text, looks at the logo, colour, typography and
+  layout pages as pictures with each candidate outlined and labelled, previews its logo choice, checks
+  fonts against Google Fonts, and makes one decision: the primary logo (and symbol), palettes from the
+  written codes, headline/body/detail fonts with weights, type settings, deck design, tagline and brand
+  rules. The decision is checked (ids on the right page, text contrast, fonts obtainable) and applied
+  (`guidelines/apply.ts`): the logo in full colour and in one colour (details on top of a shape become
+  cut-outs), fonts downloaded from Google's font repository on GitHub (a free stand-in when the named
+  font is commercial), and the rest saved together. A copy of the brand is kept first, so **Undo** puts it
+  back. A website link still gives a proposal to check, as before.
+- **Typography settings.** A brand can have a separate headline font (`fonts.display`) and type settings
+  (`type` in brand.json: heading weight, capitals and letter spacing; label font, capitals and spacing),
+  edited under Typography, How type is set. Slides use them through CSS variables (`--head`, `--hw`,
+  `--ht`, `--h-case`, `--detail`, `--l-case`, `--label-track`).
+- **Full-colour logos.** `logo.wordmarkColour` / `logo.markColour` hold a colour version beside the
+  one-colour logo; slides show it on light backgrounds and the one-colour logo, in the text colour, on dark
+  backgrounds and photos (`.logo-c` / `.logo-m` in `deck.css`).
 - **PowerPoint download, on the brand's own template.** Under Design system, PowerPoint template,
   upload the client's .potx (or a .pptx built on it; kept in `brands/<brand>/powerpoint/`, never
   committed). Voila reads its layouts and matches each of the thirteen slide types to one, by

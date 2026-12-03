@@ -3,7 +3,8 @@ import path from 'node:path';
 import { z } from 'zod';
 import { BRANDS_DIR, ROOT, safeId } from '../paths';
 import { sanitizeSvg } from './assets';
-import { COLOUR_ROLES, type ColourRole } from './design';
+import { COLOUR_ROLES, forgetSnapshot, hasSnapshot, type ColourRole } from './design';
+import type { Applied } from './guidelines/applied';
 import type { FoundLogo, SourceText } from './import-source';
 import { listBrands, loadBrand } from './load';
 
@@ -43,9 +44,11 @@ export type Proposal = z.infer<typeof proposalSchema>;
 
 export type ImportState =
   | { status: 'none' }
-  | { status: 'working'; source: string; startedAt: string; logos?: FoundLogo[] }
+  | { status: 'working'; source: string; startedAt: string; logos?: FoundLogo[]; step?: string }
   | { status: 'error'; source: string; error: string; logos?: FoundLogo[] }
-  | { status: 'ready'; source: string; kind?: 'pdf' | 'site' | 'folder'; finishedAt: string; proposal: Proposal; logos?: FoundLogo[] };
+  | { status: 'ready'; source: string; kind?: 'pdf' | 'site' | 'folder'; finishedAt: string; proposal: Proposal; logos?: FoundLogo[] }
+  /** Guidelines read and put straight into the design system; undo is true while the copy from before is kept. */
+  | { status: 'applied'; source: string; finishedAt: string; applied: Applied; undo: boolean };
 
 const fileOf = (brandId: string) => path.join(BRANDS_DIR, safeId(brandId), 'import.json');
 
@@ -72,6 +75,7 @@ export function readImport(brandId: string): ImportState {
   try {
     const state = JSON.parse(fs.readFileSync(fileOf(brandId), 'utf8')) as ImportState;
     if (state.status === 'none') return state;
+    if (state.status === 'applied') return { ...state, undo: hasSnapshot(brandId) };
     const logos = safeLogos(state.logos);
     if (state.status === 'ready') {
       const proposal = proposalSchema.safeParse(state.proposal);
@@ -99,8 +103,38 @@ export function saveProposal(brandId: string, source: string, proposal: Proposal
   writeImport(brandId, { status: 'ready', source, kind: 'folder', finishedAt: new Date().toISOString(), proposal: proposalSchema.parse(proposal) });
 }
 
+/** Dismiss what the last reading left; after guidelines were applied, the changes stay and can no longer be undone. */
 export function clearImport(brandId: string) {
-  if (listBrands().includes(brandId)) fs.rmSync(fileOf(brandId), { force: true });
+  if (!listBrands().includes(brandId)) return;
+  fs.rmSync(fileOf(brandId), { force: true });
+  forgetSnapshot(brandId);
+}
+
+/* ---------- Guidelines applied straight to the design system (see guidelines/agent.ts) ---------- */
+
+export function beginGuidelines(brandId: string, source: string): boolean {
+  if (importing.has(brandId)) return false;
+  importing.add(brandId);
+  writeImport(brandId, { status: 'working', source, startedAt: new Date().toISOString(), step: 'Reading the guidelines' });
+  return true;
+}
+
+/** Say what the agent is doing now, for the page to show. */
+export function guidelinesStep(brandId: string, step: string) {
+  const state = readImport(brandId);
+  if (state.status === 'working') writeImport(brandId, { ...state, step });
+}
+
+export function endGuidelines(brandId: string, result: { source: string; applied: Applied } | { source: string; error: string }) {
+  try {
+    if ('applied' in result) {
+      writeImport(brandId, { status: 'applied', source: result.source, finishedAt: new Date().toISOString(), applied: result.applied, undo: true });
+    } else {
+      writeImport(brandId, { status: 'error', source: result.source, error: result.error });
+    }
+  } finally {
+    importing.delete(brandId);
+  }
 }
 
 /** Mark the import as started. Returns false if one is already running for this brand. */

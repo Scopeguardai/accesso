@@ -1,7 +1,9 @@
 import { after, NextResponse } from 'next/server';
-import { beginImport, clearImport, isImporting, readImport, runImport } from '@/lib/brand/import';
+import { runGuidelines } from '@/lib/brand/guidelines/agent';
+import { GuidelinesError, readGuidelines } from '@/lib/brand/guidelines/read';
+import { beginGuidelines, beginImport, clearImport, isImporting, readImport, runImport } from '@/lib/brand/import';
 import { isSearching } from '@/lib/brand/folder-agent';
-import { pdfText, SourceError, urlText } from '@/lib/brand/import-source';
+import { fetchPublic, SourceError, urlText } from '@/lib/brand/import-source';
 import { listBrands } from '@/lib/brand/load';
 import { readFile, SourceFileError } from '@/lib/brand/sources';
 
@@ -31,14 +33,28 @@ export async function POST(request: Request) {
   // A PDF too large to send in one request is sent to the brand folder first, in pieces.
   const folderFile = String(form.get('folderFile') ?? '').trim();
   try {
-    const source =
-      file instanceof File && file.size > 0
-        ? await pdfText(new Uint8Array(await file.arrayBuffer()), file.name.slice(0, 120))
-        : folderFile
-          ? await pdfText(new Uint8Array(readFile(brand, folderFile)), folderFile.split('/').pop()!.slice(0, 120))
-          : url
-          ? await urlText(url)
-          : null;
+    // A PDF of guidelines is read page by page and applied straight to the design system.
+    let pdf: { bytes: Uint8Array; label: string } | null = null;
+    if (file instanceof File && file.size > 0) pdf = { bytes: new Uint8Array(await file.arrayBuffer()), label: file.name.slice(0, 120) };
+    else if (folderFile) pdf = { bytes: new Uint8Array(readFile(brand, folderFile)), label: folderFile.split('/').pop()!.slice(0, 120) };
+    else if (url) {
+      const fetched = await fetchPublic(url, 40_000_000);
+      if (fetched.type.includes('pdf') || Buffer.from(fetched.bytes.subarray(0, 5)).toString('latin1') === '%PDF-') {
+        pdf = { bytes: fetched.bytes, label: fetched.url.hostname + (fetched.url.pathname.length > 1 ? fetched.url.pathname : '') };
+      }
+    }
+    if (pdf) {
+      const reading = await readGuidelines(pdf.bytes);
+      if (!beginGuidelines(brand, pdf.label)) {
+        return NextResponse.json({ error: 'Guidelines are already being read for this brand.' }, { status: 409 });
+      }
+      const { bytes, label } = pdf;
+      after(() => runGuidelines(brand, label, bytes, reading));
+      return NextResponse.json(readImport(brand), { status: 202 });
+    }
+
+    // A website: the agent proposes colours, fonts and rules for a person to check.
+    const source = url ? await urlText(url) : null;
     if (!source) return NextResponse.json({ error: 'Upload a PDF or paste a link first.' }, { status: 400 });
     if (!beginImport(brand, source)) {
       return NextResponse.json({ error: 'Guidelines are already being read for this brand.' }, { status: 409 });
@@ -46,12 +62,14 @@ export async function POST(request: Request) {
     after(() => runImport(brand, source));
     return NextResponse.json(readImport(brand), { status: 202 });
   } catch (err) {
-    if (err instanceof SourceError || err instanceof SourceFileError) return NextResponse.json({ error: err.message }, { status: 400 });
+    if (err instanceof SourceError || err instanceof SourceFileError || err instanceof GuidelinesError) {
+      return NextResponse.json({ error: err.message }, { status: 400 });
+    }
     throw err;
   }
 }
 
-/** Dismiss the proposal or the error. */
+/** Dismiss the proposal or the error; after guidelines were applied, keep the changes for good. */
 export async function DELETE(request: Request) {
   const brand = brandParam(request);
   if (!listBrands().includes(brand)) return noBrand();

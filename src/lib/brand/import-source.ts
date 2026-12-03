@@ -147,7 +147,7 @@ export function htmlToText(html: string): string {
 }
 
 /** Open a public link, checking the address again on every redirect. */
-async function fetchPublic(input: string, maxBytes = MAX_BYTES): Promise<{ url: URL; type: string; bytes: Uint8Array }> {
+export async function fetchPublic(input: string, maxBytes = MAX_BYTES): Promise<{ url: URL; type: string; bytes: Uint8Array }> {
   let url = await checkPublicUrl(input);
   let res: Response | null = null;
   for (let hop = 0; hop < 4; hop += 1) {

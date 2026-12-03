@@ -15,7 +15,7 @@ export type LandingBrand = {
   colours: string[];
   todo: number;
   decks: number;
-  proposal: 'none' | 'working' | 'ready' | 'error';
+  proposal: 'none' | 'working' | 'ready' | 'error' | 'applied';
 };
 
 export type DeletedBrand = { id: string; brandId: string; name: string; deletedAt: string; decks: number };
@@ -37,7 +37,7 @@ const WAYS: { key: Way; title: string; text: string }[] = [
   {
     key: 'guidelines',
     title: 'Upload brand guidelines',
-    text: 'Give a PDF or a link. The agent reads it and proposes the colours, fonts and rules for you to check.',
+    text: 'Give a PDF. The agent finds the logo, colours, fonts, type and rules in it and sets the brand up with them.',
   },
   {
     key: 'folder',
@@ -369,7 +369,9 @@ export default function Landing({
                   ? 'It starts with a placeholder logo and starter colours, and a list of what to add.'
                   : way === 'folder'
                     ? 'Usable files are copied in; Illustrator, Photoshop and similar files are skipped. The agent’s picks wait on the brand’s page.'
-                    : 'Reading takes a minute or two. The proposal waits on the brand’s page for you to check.'}
+                    : way === 'guidelines'
+                      ? 'Reading takes a few minutes. A PDF sets the design system up for you, with an undo; a website link gives a proposal to check.'
+                      : 'Reading takes a minute or two. The proposal waits on the brand’s page for you to check.'}
               </span>
             </div>
           </form>
@@ -401,7 +403,9 @@ export default function Landing({
                 <p className="lp-state">
                   {b.proposal === 'ready'
                     ? 'A proposal is waiting to be checked'
-                    : b.proposal === 'working'
+                    : b.proposal === 'applied'
+                      ? 'Set up from its guidelines'
+                      : b.proposal === 'working'
                       ? 'The agent is reading its guidelines'
                       : b.todo > 0
                         ? `${b.todo} ${b.todo === 1 ? 'thing' : 'things'} left to add`

@@ -91,6 +91,31 @@ body {
   --bg: var(--c-tint);
 }
 
+/* A brand with a full-colour logo shows it on light backgrounds; on dark ones and on
+   photos the one-colour version, which follows the text colour, shows instead. */
+.slide {
+  --logo-c: contents;
+  --logo-m: none;
+}
+.logo-c {
+  display: var(--logo-c, none);
+}
+.logo-m {
+  display: var(--logo-m, contents);
+}
+/* A brand with a colour logo uses it reversed in the text colour (white on dark), as brand
+   guidelines do, rather than recoloured in the accent as some looks set the logo. */
+.logo:has(> .logo-m),
+.rail-word:has(> .logo-m),
+.rail-mark:has(> .logo-m) {
+  color: var(--fg);
+}
+.t-dark,
+.slide[data-bleed] {
+  --logo-c: none;
+  --logo-m: contents;
+}
+
 .t-dark {
   --bg: var(--c-dark);
   --fg: var(--c-on-dark);
@@ -111,7 +136,7 @@ body {
 
 .label {
   color: var(--mut);
-  text-transform: uppercase;
+  text-transform: var(--l-case, uppercase);
   letter-spacing: var(--label-track);
   margin-bottom: var(--sp-2);
 }
@@ -123,9 +148,17 @@ body {
 .closing-title,
 .agenda-title,
 .cover-title {
+  /* --head is the brand's headline font, when it has one apart from the body font. */
+  font-family: var(--head, var(--sans));
   font-weight: var(--hw);
   letter-spacing: var(--ht);
+  text-transform: var(--h-case, none);
   text-wrap: balance;
+}
+
+.stat-value,
+.big-value {
+  font-family: var(--head, var(--sans));
 }
 
 .display {
@@ -224,6 +257,12 @@ body {
   background: var(--c-paper);
   color: var(--c-ink);
   z-index: 3;
+}
+
+/* Nordic's strip is always light, whatever the slide behind it. */
+.deck[data-look='nordic'] .rail {
+  --logo-c: contents;
+  --logo-m: none;
 }
 
 .pageno {
@@ -1044,6 +1083,8 @@ body {
 }
 
 .deck[data-cover='light'] :is(.l-cover, .l-closing) {
+  --logo-c: contents;
+  --logo-m: none;
   --bg: var(--c-paper);
   --fg: var(--c-ink);
   --mut: var(--c-muted);
@@ -1051,6 +1092,8 @@ body {
   --ln: var(--c-line);
 }
 .deck[data-cover='accent'] :is(.l-cover, .l-closing) {
+  --logo-c: none;
+  --logo-m: contents;
   --bg: var(--c-accent);
   --fg: var(--c-on-accent);
   --mut: color-mix(in srgb, var(--c-on-accent) 74%, transparent);
@@ -1058,6 +1101,8 @@ body {
   --ln: color-mix(in srgb, var(--c-on-accent) 30%, transparent);
 }
 .deck[data-cover='dark'] :is(.l-cover, .l-closing) {
+  --logo-c: none;
+  --logo-m: contents;
   --bg: var(--c-dark);
   --fg: var(--c-on-dark);
   --mut: color-mix(in srgb, var(--c-on-dark) 72%, transparent);

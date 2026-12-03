@@ -20,6 +20,8 @@ brands/*/folder.json
 
 # Clients' PowerPoint templates: their own files, never committed
 brands/*/powerpoint/
+# The copy kept so setting a brand up from guidelines can be undone
+brands/*/before-guidelines/
 
 # Clients' brand folders: their own files, never committed
 data/sources/

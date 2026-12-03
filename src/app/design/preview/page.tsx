@@ -18,8 +18,10 @@ export default async function DesignPreview({ searchParams }: { searchParams: Pr
   const q = await searchParams;
   if (!q.brand || !listBrands().includes(q.brand)) notFound();
   const brand = loadBrand(q.brand);
+  // With no design in the address, the brand's saved design is shown.
+  const asked = q.look || q.cover || q.corners || q.headings;
   const choice = designChoiceSchema.safeParse({ look: q.look, cover: q.cover, corners: q.corners, headings: q.headings });
-  const design = choice.success ? resolveDesign(choice.data) : brand.design;
+  const design = asked && choice.success ? resolveDesign(choice.data) : brand.design;
   const palette = q.palette && brand.palettes[q.palette] ? q.palette : brand.defaultPalette;
   const photo = brand.images.find((i) => i.orientation === 'landscape') ?? brand.images[0];
   const second = brand.images.find((i) => i !== photo);

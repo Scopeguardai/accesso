@@ -8,15 +8,15 @@
 
 export type FoundGraphic = { svg: string; page: number; from: string };
 
-type Matrix = [number, number, number, number, number, number];
-type Box = [number, number, number, number];
-type Shape = { d: string; box: Box; evenOdd: boolean; rect: boolean; fill: string };
+export type Matrix = [number, number, number, number, number, number];
+export type Box = [number, number, number, number];
+export type Shape = { d: string; box: Box; evenOdd: boolean; rect: boolean; fill: string };
 
 const MAX_PAGES = 40;
 const MAX_FOUND = 24;
 const MAX_SVG_CHARS = 120_000;
 
-const multiply = (m: Matrix, n: Matrix): Matrix => [
+export const multiply = (m: Matrix, n: Matrix): Matrix => [
   m[0] * n[0] + m[2] * n[1],
   m[1] * n[0] + m[3] * n[1],
   m[0] * n[2] + m[2] * n[3],
@@ -25,12 +25,12 @@ const multiply = (m: Matrix, n: Matrix): Matrix => [
   m[1] * n[4] + m[3] * n[5] + m[5],
 ];
 
-const num = (n: number) => String(Math.round(n * 100) / 100);
-const width = (b: Box) => b[2] - b[0];
-const height = (b: Box) => b[3] - b[1];
-const larger = (b: Box) => Math.max(width(b), height(b));
-const inside = (a: Box, b: Box) => a[0] >= b[0] - 0.5 && a[1] >= b[1] - 0.5 && a[2] <= b[2] + 0.5 && a[3] <= b[3] + 0.5;
-const gap = (a: Box, b: Box) => Math.max(a[0] - b[2], b[0] - a[2], a[1] - b[3], b[1] - a[3], 0);
+export const num = (n: number) => String(Math.round(n * 100) / 100);
+export const width = (b: Box) => b[2] - b[0];
+export const height = (b: Box) => b[3] - b[1];
+export const larger = (b: Box) => Math.max(width(b), height(b));
+export const inside = (a: Box, b: Box) => a[0] >= b[0] - 0.5 && a[1] >= b[1] - 0.5 && a[2] <= b[2] + 0.5 && a[3] <= b[3] + 0.5;
+export const gap = (a: Box, b: Box) => Math.max(a[0] - b[2], b[0] - a[2], a[1] - b[3], b[1] - a[3], 0);
 
 /** One path from the PDF library's packed form, moved into page coordinates. */
 function readPath(data: ArrayLike<number>, m: Matrix): { d: string; box: Box; rect: boolean } | null {
@@ -96,7 +96,13 @@ function isAxisRect(data: ArrayLike<number>): boolean {
   });
 }
 
-function pageShapes(ops: { fnArray: number[]; argsArray: unknown[] }, OPS: Record<string, number>, flip: Matrix): Shape[] {
+/** Every filled shape on a page, in page coordinates; embedded pictures are noted in `pictures` when given. */
+export function pageShapes(
+  ops: { fnArray: number[]; argsArray: unknown[] },
+  OPS: Record<string, number>,
+  flip: Matrix,
+  pictures?: Box[],
+): Shape[] {
   const shapes: Shape[] = [];
   let ctm: Matrix = flip;
   let fill = '#000000';
@@ -117,6 +123,12 @@ function pageShapes(ops: { fnArray: number[]; argsArray: unknown[] }, OPS: Recor
     } else if (fn === OPS.paintFormXObjectEnd) {
       const top = stack.pop();
       if (top) ({ ctm, fill } = top);
+    } else if ((fn === OPS.paintImageXObject || fn === OPS.paintInlineImageXObject) && pictures) {
+      // A picture is drawn into the unit square, so its corners are where the matrix puts that square.
+      const pts = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([x, y]) => [ctm[0] * x + ctm[2] * y + ctm[4], ctm[1] * x + ctm[3] * y + ctm[5]]);
+      const xs = pts.map((p) => p[0]);
+      const ys = pts.map((p) => p[1]);
+      pictures.push([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]);
     } else if (fn === OPS.setFillRGBColor && typeof args?.[0] === 'string') fill = args[0].toLowerCase();
     else if (fn === OPS.setFillTransparent) fill = 'none';
     else if (fn === OPS.constructPath && args && fills.has(args[0] as number) && fill !== 'none') {
@@ -129,7 +141,7 @@ function pageShapes(ops: { fnArray: number[]; argsArray: unknown[] }, OPS: Recor
 }
 
 /** Group shapes that sit close together, relative to their own size. */
-function clusters(shapes: Shape[]): Shape[][] {
+export function clusters(shapes: Shape[]): Shape[][] {
   const parent = shapes.map((_, i) => i);
   const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
   for (let a = 0; a < shapes.length; a += 1) {
@@ -143,7 +155,7 @@ function clusters(shapes: Shape[]): Shape[][] {
   return [...groups.values()];
 }
 
-const unionBox = (group: Shape[]): Box =>
+export const unionBox = (group: Shape[]): Box =>
   group.reduce<Box>((b, s) => [Math.min(b[0], s.box[0]), Math.min(b[1], s.box[1]), Math.max(b[2], s.box[2]), Math.max(b[3], s.box[3])], [Infinity, Infinity, -Infinity, -Infinity]);
 
 function toSvg(group: Shape[], box: Box): string {
@@ -214,4 +226,4 @@ export async function pdfGraphics(bytes: Uint8Array): Promise<FoundGraphic[]> {
 }
 
 /** A single simple closed curve with few points: a circle or a rounded swatch, not a logo. */
-const isBlob = (s: Shape) => (s.d.match(/[MLCQ]/g) ?? []).length <= 6;
+export const isBlob = (s: Shape) => (s.d.match(/[MLCQ]/g) ?? []).length <= 6;

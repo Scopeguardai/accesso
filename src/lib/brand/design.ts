@@ -1,4 +1,5 @@
 import { designChoiceSchema, type Design, type DesignChoice } from './looks';
+import type { TypeSettings } from './type';
 import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
@@ -34,6 +35,9 @@ export const COLOUR_ROLES = [
 ] as const;
 export type ColourRole = (typeof COLOUR_ROLES)[number];
 
+/** sans: body text; mono: labels and details; display: headlines, when the brand sets them apart. */
+export type FontRole = 'sans' | 'mono' | 'display';
+
 /** Everything the design system page shows for one brand. Plain data, safe to send to the browser. */
 export type DesignData = {
   id: string;
@@ -54,8 +58,11 @@ export type DesignData = {
     /** How many of this brand's decks are drawn with the palette. */
     usedBy: number;
   }[];
-  fonts: { role: 'sans' | 'mono'; family: string; file: string; weight: string }[];
-  logo: { wordmark: string; mark: string };
+  fonts: { role: FontRole; family: string; file: string; weight: string }[];
+  /** Logo markup; the colour versions are set only when the brand has them. */
+  logo: { wordmark: string; mark: string; wordmarkColour?: string; markColour?: string };
+  /** How headings and labels are set, beyond the fonts. Empty when the deck design decides. */
+  type: TypeSettings;
   images: { id: string; file: string; orientation: string; alt: string; use: string; usedBy: number }[];
   starters: string[];
   guide: string;
@@ -97,8 +104,9 @@ export function designData(brandId: string): DesignData {
       colours: Object.fromEntries(COLOUR_ROLES.map((r) => [r, p[r].toUpperCase()])) as Record<ColourRole, string>,
       usedBy: decks.filter((d) => paletteOf(d) === key).length,
     })),
-    fonts: (['sans', 'mono'] as const).map((role) => ({ role, ...b.fonts[role] })),
+    fonts: (['display', 'sans', 'mono'] as const).flatMap((role) => (b.fonts[role] ? [{ role, ...b.fonts[role]! }] : [])),
     logo: b.svg,
+    type: b.type ?? {},
     images: b.images.map(({ id, file, orientation, alt, use }) => ({
       id,
       file,
@@ -163,8 +171,11 @@ type RawBrand = {
   design?: DesignChoice;
   defaultPalette: string;
   palettes: Record<string, Record<string, string>>;
-  fonts: Record<'sans' | 'mono', { family: string; file: string; weight: string }>;
-  logo: { wordmark: string; mark: string };
+  fonts: Record<'sans' | 'mono', { family: string; file: string; weight: string }> & {
+    display?: { family: string; file: string; weight: string };
+  };
+  logo: { wordmark: string; mark: string; wordmarkColour?: string; markColour?: string };
+  type?: TypeSettings;
   images: { id: string; file: string; orientation: string; alt: string; use: string }[];
   starters: string[];
 };
@@ -231,7 +242,7 @@ export function saveDesign(brandId: string, input: DesignInput): DesignData {
 }
 
 /** Replace the wordmark or the symbol with an uploaded SVG, cleaned first. */
-export function replaceLogo(brandId: string, which: 'wordmark' | 'mark', svgText: string): DesignData {
+export function replaceLogo(brandId: string, which: 'wordmark' | 'mark', svgText: string, colourText?: string): DesignData {
   const { file, raw, publicDir } = brandFiles(brandId);
   const svg = sanitizeSvg(svgText, raw.name);
   const current = path.join(publicDir, raw.logo[which]);
@@ -241,13 +252,40 @@ export function replaceLogo(brandId: string, which: 'wordmark' | 'mark', svgText
   const dest = path.join(publicDir, raw.logo[which]);
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   writeAtomic(dest, `${svg}\n`);
+  // A colour version belongs to the logo it was made with: a new logo without one drops the old one.
+  const key = which === 'wordmark' ? 'wordmarkColour' : 'markColour';
+  const oldColour = raw.logo[key];
+  if (colourText) {
+    raw.logo[key] = `logo/${which}-colour.svg`;
+    writeAtomic(path.join(publicDir, raw.logo[key]!), `${sanitizeSvg(colourText, raw.name)}\n`);
+  } else {
+    delete raw.logo[key];
+    if (oldColour) removeInside(publicDir, oldColour);
+  }
+  return commit(brandId, file, raw);
+}
+
+/** Set how headings and labels are set; an empty object leaves it to the deck design. */
+export function saveType(brandId: string, type: TypeSettings): DesignData {
+  const { file, raw } = brandFiles(brandId);
+  if (Object.keys(type).length) raw.type = type;
+  else delete raw.type;
+  return commit(brandId, file, raw);
+}
+
+/** Stop using a separate headline font: headlines go back to the body font. */
+export function removeDisplayFont(brandId: string): DesignData {
+  const { file, raw, publicDir } = brandFiles(brandId);
+  const old = raw.fonts.display?.file;
+  delete raw.fonts.display;
+  if (old && old !== raw.fonts.sans.file && old !== raw.fonts.mono.file) removeInside(publicDir, old);
   return commit(brandId, file, raw);
 }
 
 /** Replace the headline font or the detail font with an uploaded font file. */
 export function replaceFont(
   brandId: string,
-  role: 'sans' | 'mono',
+  role: FontRole,
   buf: Buffer,
   family: string,
   weight: string,
@@ -263,15 +301,15 @@ export function replaceFont(
     throw new AssetError('Write the weight as one number, like 400, or a range for a variable font, like 100 900.');
   }
 
-  const old = raw.fonts[role].file;
+  const old = raw.fonts[role]?.file;
   const rel = `fonts/${slugify(name, role)}-${role}.${FONT_EXT[format]}`;
   const dest = path.join(publicDir, rel);
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   fs.writeFileSync(dest, buf);
   raw.fonts[role] = { family: name, file: rel, weight: w };
 
-  const other = role === 'sans' ? 'mono' : 'sans';
-  if (old !== rel && raw.fonts[other].file !== old) removeInside(publicDir, old);
+  const others = (['sans', 'mono', 'display'] as const).filter((r) => r !== role).map((r) => raw.fonts[r]?.file);
+  if (old && old !== rel && !others.includes(old)) removeInside(publicDir, old);
   return commit(brandId, file, raw);
 }
 
@@ -338,5 +376,78 @@ export function saveLook(brandId: string, choice: DesignChoice): DesignData {
   const { file, raw } = brandFiles(brandId);
   if (!choice.look) throw new DesignError('Choose a design.');
   raw.design = choice;
+  return commit(brandId, file, raw);
+}
+
+/* ---------- Setting a brand up from its guidelines ---------- */
+
+const BEFORE = 'before-guidelines';
+
+/** Keep a copy of the brand as it is, so setting it up from guidelines can be undone. */
+export function snapshotBrand(brandId: string) {
+  const { dir, publicDir } = brandFiles(brandId);
+  const keep = path.join(dir, BEFORE);
+  fs.rmSync(keep, { recursive: true, force: true });
+  fs.mkdirSync(keep, { recursive: true });
+  for (const f of ['brand.json', 'BRAND.md']) fs.copyFileSync(path.join(dir, f), path.join(keep, f));
+  for (const sub of ['logo', 'fonts']) {
+    const from = path.join(publicDir, sub);
+    if (fs.existsSync(from)) fs.cpSync(from, path.join(keep, `public-${sub}`), { recursive: true });
+  }
+}
+
+export const hasSnapshot = (brandId: string) =>
+  listBrands().includes(brandId) && fs.existsSync(path.join(BRANDS_DIR, safeId(brandId), BEFORE, 'brand.json'));
+
+/** Put the brand back as it was before it was set up from guidelines. */
+export function restoreSnapshot(brandId: string): DesignData {
+  const { dir, file, publicDir } = brandFiles(brandId);
+  const keep = path.join(dir, BEFORE);
+  if (!fs.existsSync(path.join(keep, 'brand.json'))) throw new DesignError('There is nothing to undo.');
+  for (const sub of ['logo', 'fonts']) {
+    const saved = path.join(keep, `public-${sub}`);
+    if (!fs.existsSync(saved)) continue;
+    fs.rmSync(path.join(publicDir, sub), { recursive: true, force: true });
+    fs.cpSync(saved, path.join(publicDir, sub), { recursive: true });
+  }
+  writeAtomic(path.join(dir, 'BRAND.md'), fs.readFileSync(path.join(keep, 'BRAND.md'), 'utf8'));
+  const raw = JSON.parse(fs.readFileSync(path.join(keep, 'brand.json'), 'utf8')) as RawBrand;
+  fs.rmSync(keep, { recursive: true, force: true });
+  return commit(brandId, file, raw);
+}
+
+export function forgetSnapshot(brandId: string) {
+  if (listBrands().includes(brandId)) fs.rmSync(path.join(BRANDS_DIR, safeId(brandId), BEFORE), { recursive: true, force: true });
+}
+
+/** Palettes, deck design, type settings, tagline and rules, decided from the guidelines, saved together. */
+export function setFromGuidelines(
+  brandId: string,
+  input: {
+    tagline?: string;
+    palettes: { label: string; source: string; colours: Record<ColourRole, string> }[];
+    design: DesignChoice;
+    type: TypeSettings;
+    guide: string;
+  },
+): DesignData {
+  const { dir, file, raw } = brandFiles(brandId);
+  if (input.palettes.length === 0) throw new DesignError('The guidelines gave no colours to use.');
+  const taken = new Set<string>();
+  const palettes: RawBrand['palettes'] = {};
+  for (const p of input.palettes.slice(0, MAX_PALETTES)) {
+    const base = slugify(p.label, 'palette').replace(/^[^a-z]+/, '') || 'palette';
+    let key = base.slice(0, 36);
+    for (let n = 2; taken.has(key); n += 1) key = `${base.slice(0, 33)}-${n}`;
+    taken.add(key);
+    palettes[key] = { label: p.label.slice(0, 60), source: p.source.slice(0, 120), ...uppercase(p.colours) };
+  }
+  raw.palettes = palettes;
+  raw.defaultPalette = Object.keys(palettes)[0];
+  if (input.tagline?.trim()) raw.tagline = input.tagline.trim().slice(0, 120);
+  raw.design = designChoiceSchema.parse(input.design);
+  if (Object.keys(input.type).length) raw.type = input.type;
+  else delete raw.type;
+  writeAtomic(path.join(dir, 'BRAND.md'), `${input.guide.trim()}\n`);
   return commit(brandId, file, raw);
 }

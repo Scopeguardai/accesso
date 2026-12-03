@@ -3,11 +3,14 @@
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { cssFontFormat, MAX_IMAGES, MAX_PALETTES } from '@/lib/brand/assets';
-import type { ColourRole, DesignData } from '@/lib/brand/design';
+import type { ColourRole, DesignData, FontRole } from '@/lib/brand/design';
 import type { ImportState } from '@/lib/brand/import';
 import { CORNERS, COVERS, HEADINGS, LOOK_INFO, LOOKS, type Design } from '@/lib/brand/looks';
+import type { Applied } from '@/lib/brand/guidelines/applied';
+import { trackingText } from '@/lib/brand/type';
 import BrandFolder from './BrandFolder';
 import PowerPointTemplate from './PowerPointTemplate';
+import TypeSettings from './TypeSettings';
 import { sendGuidelines } from './folder-upload';
 import { useAutosize } from './Composer';
 import './design.css';
@@ -168,7 +171,7 @@ export default function DesignView({
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ where: string; text: string; tone: 'ok' | 'error' } | null>(null);
-  const [fontForm, setFontForm] = useState<{ role: 'sans' | 'mono'; file: File; family: string; weight: string } | null>(
+  const [fontForm, setFontForm] = useState<{ role: FontRole; file: File; family: string; weight: string } | null>(
     null,
   );
   const [imageForm, setImageForm] = useState<{ file: File; alt: string; use: string } | null>(null);
@@ -184,7 +187,7 @@ export default function DesignView({
   const [traced, setTraced] = useState<{ colour: string; mono: string; colours: string[]; notes: string[]; name: string } | null>(null);
   const [tracedAs, setTracedAs] = useState<'colour' | 'mono'>('colour');
   const [impPick, setImpPick] = useState(0);
-  const impLogos = imp.status === 'none' ? [] : (imp.logos ?? []);
+  const impLogos = imp.status === 'none' || imp.status === 'applied' ? [] : (imp.logos ?? []);
   const impApi = `/api/design/import?brand=${encodeURIComponent(initial.id)}`;
 
   // Load any proposal waiting for this brand, and keep checking while the guidelines are being read.
@@ -210,6 +213,38 @@ export default function DesignView({
     // Runs on opening the page and again each time a reading starts.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [impApi, imp.status === 'working']);
+
+  /** Take the design system as the server has it now, replacing what the page shows. */
+  const refreshDesign = useCallback(async () => {
+    const res = await fetch(`/api/design?brand=${encodeURIComponent(initial.id)}`, { cache: 'no-store' }).catch(() => null);
+    if (!res?.ok) return;
+    const data = (await res.json()) as DesignData;
+    setSaved(data);
+    setDraft(draftOf(data));
+    setAssetVersion((v) => v + 1);
+    router.refresh();
+  }, [initial.id, router]);
+
+  // When a reading that was under way has been applied, the page shows the new design system.
+  const lastStatus = useRef(imp.status);
+  useEffect(() => {
+    if (lastStatus.current === 'working' && imp.status === 'applied') void refreshDesign();
+    lastStatus.current = imp.status;
+  }, [imp.status, refreshDesign]);
+
+  async function undoImport() {
+    setBusy('undo');
+    setImpError('');
+    const res = await fetch(`/api/design/import/undo?brand=${encodeURIComponent(initial.id)}`, { method: 'POST' }).catch(() => null);
+    const data = res ? await res.json().catch(() => ({})) : {};
+    setBusy(null);
+    if (!res?.ok) return setImpError(data.error ?? 'Undo did not work. Try again.');
+    setSaved(data as DesignData);
+    setDraft(draftOf(data as DesignData));
+    setAssetVersion((v) => v + 1);
+    setImp({ status: 'none' });
+    router.refresh();
+  }
 
   const reloadImport = useCallback(async () => {
     const res = await fetch(impApi, { cache: 'no-store' }).catch(() => null);
@@ -398,6 +433,29 @@ export default function DesignView({
     } finally {
       setBusy(null);
     }
+  }
+
+  /** What each font is used for, as the slides use it now. */
+  function fontUse(role: FontRole): string {
+    const hasDisplay = saved.fonts.some((f) => f.role === 'display');
+    const labels = saved.type.labelFont;
+    if (role === 'display') return 'for headlines and big figures';
+    if (role === 'sans') return hasDisplay ? 'for body text' : 'for headlines and body text';
+    if (labels === 'headline' || labels === 'body') {
+      return `is not used at the moment: labels, captions and page numbers are set in the ${labels === 'headline' && hasDisplay ? 'headline' : 'body'} font (see How type is set)`;
+    }
+    return 'for small labels, captions and page numbers';
+  }
+
+  async function removeHeadlineFont() {
+    setBusy('font-display');
+    setNotice(null);
+    const res = await fetch(`/api/design/asset?brand=${encodeURIComponent(saved.id)}&font=display`, { method: 'DELETE' }).catch(() => null);
+    const data = res ? await res.json().catch(() => ({})) : {};
+    setBusy(null);
+    if (!res?.ok) return setNotice({ where: 'font-sans', text: data.error ?? 'That did not work. Try again.', tone: 'error' });
+    syncAssets(data);
+    setNotice({ where: 'font-sans', text: 'Headlines now use the body font.', tone: 'ok' });
   }
 
   async function submitFont(e: FormEvent) {
@@ -620,16 +678,20 @@ export default function DesignView({
         )}
 
         <section id="ds-import" className="ds-sec">
-          <h2>Fill in from brand guidelines or a website</h2>
+          <h2>Set up from brand guidelines</h2>
           <p className="ds-lede">
-            Upload the guidelines as a PDF, or paste a link to them. With no guidelines, paste the brand&rsquo;s
-            website and the agent works the identity out from how the site looks. Either way it proposes the colours,
-            fonts and brand rules for you to check. Nothing changes until you apply the proposal and save.
+            Upload the guidelines as a PDF, or paste a link to it. The agent reads every page, looks at the logo, colour,
+            typography and layout pages, and sets the design system up: the logo exactly as the guidelines present it,
+            the colours as written, the fonts (downloaded when they are free), type settings, deck design and brand
+            rules. You can undo it in one step. With no guidelines, paste the brand&rsquo;s website instead: the agent
+            then proposes colours, fonts and rules for you to check.
           </p>
           {imp.status === 'working' ? (
             <p className="ds-imp-working" role="status">
               <span className="dot" data-status="generating" aria-hidden="true" />
-              Reading {imp.source}. This usually takes a minute or two; you can leave this page.
+              <span>
+                {imp.step ? `${imp.step}…` : `Reading ${imp.source}…`} This takes a few minutes; you can leave this page.
+              </span>
             </p>
           ) : (
             <form
@@ -678,6 +740,7 @@ export default function DesignView({
               {impError || (imp.status === 'error' ? imp.error : '')}
             </p>
           )}
+          {imp.status === 'applied' && <AppliedCard imp={imp} saved={saved} busy={busy === 'undo'} onUndo={undoImport} onClose={dismissImport} />}
           {impLogos.length > 0 && (
             <article className="ds-prop" aria-label="Logos found">
               <p className="ds-prop-head">
@@ -906,15 +969,15 @@ export default function DesignView({
           <div className="ds-logos">
             <figure className="ds-logo">
               <span className="ds-logo-tile" style={{ background: def.colours.paper, color: def.colours.ink }}>
-                <span className="ds-logo-word" dangerouslySetInnerHTML={{ __html: saved.logo.wordmark }} />
+                <span className="ds-logo-word" dangerouslySetInnerHTML={{ __html: saved.logo.wordmarkColour ?? saved.logo.wordmark }} />
               </span>
-              <figcaption>Wordmark on paper</figcaption>
+              <figcaption>{saved.logo.wordmarkColour ? 'Full colour, on light backgrounds' : 'Wordmark on paper'}</figcaption>
             </figure>
             <figure className="ds-logo">
               <span className="ds-logo-tile" style={{ background: def.colours.dark, color: def.colours.onDark }}>
                 <span className="ds-logo-word" dangerouslySetInnerHTML={{ __html: saved.logo.wordmark }} />
               </span>
-              <figcaption>Wordmark on dark</figcaption>
+              <figcaption>{saved.logo.wordmarkColour ? 'One colour, on dark backgrounds and photos' : 'Wordmark on dark'}</figcaption>
             </figure>
             <figure className="ds-logo">
               <span className="ds-logo-tile" style={{ background: def.colours.accent, color: def.colours.onAccent }}>
@@ -941,7 +1004,8 @@ export default function DesignView({
           {note('mark')}
           <p className="ds-note">
             Upload SVG files. A logo with no colour of its own takes its colour from the slide, so one file works on
-            every background. Uploads are saved straight away.
+            every background. Logos taken from brand guidelines keep both versions: full colour on light slides, one
+            colour on dark slides and photos. Uploads are saved straight away.
           </p>
 
           <div className="ds-convert">
@@ -1189,13 +1253,19 @@ export default function DesignView({
         <section id="ds-type" className="ds-sec">
           <h2>Typography</h2>
           <div className="ds-fonts">
-            {saved.fonts.map((f) => (
+            {[
+              ...saved.fonts,
+              // A headline font being added has no entry yet; its form needs a place.
+              ...(fontForm?.role === 'display' && !saved.fonts.some((f) => f.role === 'display')
+                ? [{ role: 'display' as const, family: fontForm.family, file: '', weight: fontForm.weight }]
+                : []),
+            ].map((f) => (
               <div key={f.role} className="ds-font">
                 <p className="ds-font-sample" style={{ fontFamily: `"ds-${f.role}", ${f.role === 'mono' ? 'monospace' : 'sans-serif'}` }}>
-                  {f.role === 'sans' ? 'Clarity, sustainability and control' : saved.tagline}
+                  {f.role === 'mono' ? saved.tagline || 'Labels, captions and page numbers' : f.role === 'display' ? saved.name : 'Clarity, sustainability and control'}
                 </p>
                 <p className="ds-font-meta">
-                  <b>{f.family}</b> {f.role === 'sans' ? 'for headlines and body text' : 'for small labels, captions and page numbers'}
+                  <b>{f.family}</b> {fontUse(f.role)}
                 </p>
                 {fontForm?.role === f.role ? (
                   <form className="ds-add" onSubmit={submitFont} noValidate>
@@ -1242,12 +1312,28 @@ export default function DesignView({
                         });
                       }}
                     />
+                    {f.role === 'display' && (
+                      <button type="button" className="btn-quiet" onClick={removeHeadlineFont} disabled={busy === 'font-display'}>
+                        Use the body font for headlines
+                      </button>
+                    )}
+                    {f.role === 'sans' && !saved.fonts.some((x) => x.role === 'display') && (
+                      <FileButton
+                        label="Add a separate headline font"
+                        accept=".ttf,.otf,.woff,.woff2"
+                        onFile={(file) => {
+                          setNotice(null);
+                          setFontForm({ role: 'display', file, family: familyFromFile(file.name), weight: weightFromFile(file.name) });
+                        }}
+                      />
+                    )}
                   </div>
                 )}
                 {note(`font-${f.role}`)}
               </div>
             ))}
           </div>
+          <TypeSettings data={saved} onSaved={syncAssets} />
           <p className="ds-note">
             Upload a .ttf, .otf, .woff or .woff2 file you have a licence to use. Uploads are saved straight away. How the
             fonts are used is set in the brand rules below.
@@ -1455,5 +1541,124 @@ export default function DesignView({
         </div>
       )}
     </div>
+  );
+}
+
+const ROLE_NAME = { display: 'Headlines', sans: 'Body text', mono: 'Details' } as const;
+const caseText = (c: string | undefined) => (c === 'upper' ? 'in capitals' : 'as written');
+
+/** What setting the brand up from its guidelines did, with where each part came from. */
+function AppliedCard({
+  imp,
+  saved,
+  busy,
+  onUndo,
+  onClose,
+}: {
+  imp: Extract<ImportState, { status: 'applied' }>;
+  saved: DesignData;
+  busy: boolean;
+  onUndo: () => void;
+  onClose: () => void;
+}) {
+  const a: Applied = imp.applied;
+  const hasDisplay = a.fonts.some((f) => f.role === 'display');
+  const weight = (w: string) => (w.includes(' ') ? 'every weight' : `weight ${w}`);
+  return (
+    <article className="ds-prop ds-applied" aria-label="Set up from the guidelines">
+      <p className="ds-prop-head">
+        <b>Set up from {imp.source}</b> <span className="ds-prop-where">{a.pages} pages read</span>
+      </p>
+      <p>{a.summary}</p>
+      <dl className="ds-applied-list">
+        <div>
+          <dt>Logo</dt>
+          <dd>
+            <span className="ds-applied-logo" aria-hidden="true" dangerouslySetInnerHTML={{ __html: saved.logo.wordmarkColour ?? saved.logo.wordmark }} />
+            <span>
+              From page {a.logo.page}. {a.logo.why}
+              {a.logo.colour ? ' Full colour on light slides; one colour on dark slides and photos.' : ''}
+              {a.logo.symbol === 'own' ? ' The symbol is the one the guidelines show on its own.' : a.logo.symbol === 'from logo' ? ' The symbol is taken from the logo.' : ''}
+            </span>
+          </dd>
+        </div>
+        <div>
+          <dt>Colours</dt>
+          <dd>
+            <ul className="ds-prop-pals">
+              {a.palettes.map((p) => (
+                <li key={p.label}>
+                  <span className="ds-prop-swatches" aria-hidden="true">
+                    {(['dark', 'accent', 'light', 'tint', 'ink', 'muted'] as const).map((r) => (
+                      <i key={r} style={{ background: p.colours[r] }} />
+                    ))}
+                  </span>
+                  <span>{p.label}</span>
+                  <span className="ds-prop-where">page {p.page}</span>
+                </li>
+              ))}
+            </ul>
+          </dd>
+        </div>
+        <div>
+          <dt>Fonts</dt>
+          <dd>
+            {[...a.fonts].sort((x, y) => ['display', 'sans', 'mono'].indexOf(x.role) - ['display', 'sans', 'mono'].indexOf(y.role)).map((f) => (
+              <p key={f.role}>
+                {f.role === 'sans' && !hasDisplay ? 'Headlines and body text' : ROLE_NAME[f.role]}: <b>{f.family}</b>
+                {f.how === 'downloaded' && `, ${weight(f.weight)}, added from Google Fonts (page ${f.page}).`}
+                {f.how === 'substitute' && `, standing in for ${f.named}, which is not free to download. Upload the ${f.named} files under Typography to use it.`}
+                {f.how === 'kept' && ` is still used: ${f.named} could not be added. Upload its files under Typography.`}
+              </p>
+            ))}
+          </dd>
+        </div>
+        <div>
+          <dt>Type</dt>
+          <dd>
+            Headings at weight {a.type.headingWeight}, {caseText(a.type.headingCase)}, letter spacing {trackingText(a.type.headingTracking)}. Labels in the{' '}
+            {a.type.labelFont === 'headline' ? 'headline' : a.type.labelFont === 'detail' ? 'detail' : 'body'} font, {caseText(a.type.labelCase)}, letter
+            spacing {trackingText(a.type.labelTracking)}.
+          </dd>
+        </div>
+        <div>
+          <dt>Deck design</dt>
+          <dd>
+            {LOOK_INFO[a.design.look].name}, with a {a.design.cover} cover and {a.design.corners} corners. {a.design.why}
+          </dd>
+        </div>
+        {a.tagline && (
+          <div>
+            <dt>Tagline</dt>
+            <dd>{a.tagline}</dd>
+          </div>
+        )}
+        <div>
+          <dt>Brand rules</dt>
+          <dd>Written from the guidelines{a.rules.length ? `: ${a.rules.join(', ')}` : ''}.</dd>
+        </div>
+      </dl>
+      {a.notes.length > 0 && (
+        <div>
+          <p className="ds-prop-label">Worth knowing</p>
+          <ul className="ds-prop-list">
+            {a.notes.map((n) => (
+              <li key={n}>{n}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <div className="ds-actions">
+        {imp.undo && (
+          <button type="button" className="btn-quiet" onClick={onUndo} disabled={busy}>
+            {busy ? 'Undoing…' : 'Undo: put the design system back as it was'}
+          </button>
+        )}
+        <button type="button" className="btn-quiet" onClick={onClose} disabled={busy}>
+          Close
+        </button>
+      </div>
+      {imp.undo && <p className="ds-prop-hint">Closing keeps these changes; after that they can no longer be undone in one step.</p>}
+    </article>
   );
 }

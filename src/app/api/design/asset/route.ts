@@ -1,12 +1,12 @@
 import { NextResponse } from 'next/server';
 import { AssetError } from '@/lib/brand/assets';
-import { addImage, DesignError, removeImage, replaceFont, replaceLogo } from '@/lib/brand/design';
+import { addImage, DesignError, removeDisplayFont, removeImage, replaceFont, replaceLogo } from '@/lib/brand/design';
 import { listBrands } from '@/lib/brand/load';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const KINDS = ['wordmark', 'mark', 'font-sans', 'font-mono', 'image'] as const;
+const KINDS = ['wordmark', 'mark', 'font-sans', 'font-mono', 'font-display', 'image'] as const;
 type Kind = (typeof KINDS)[number];
 
 function fail(err: unknown) {
@@ -31,8 +31,8 @@ export async function POST(request: Request) {
   const buf = Buffer.from(await file.arrayBuffer());
   try {
     if (kind === 'wordmark' || kind === 'mark') return NextResponse.json(replaceLogo(brand, kind, buf.toString('utf8')));
-    if (kind === 'font-sans' || kind === 'font-mono') {
-      const role = kind === 'font-sans' ? 'sans' : 'mono';
+    if (kind === 'font-sans' || kind === 'font-mono' || kind === 'font-display') {
+      const role = kind === 'font-sans' ? 'sans' : kind === 'font-mono' ? 'mono' : 'display';
       return NextResponse.json(
         replaceFont(brand, role, buf, String(form.get('family') ?? ''), String(form.get('weight') ?? '400')),
       );
@@ -43,13 +43,14 @@ export async function POST(request: Request) {
   }
 }
 
-/** Remove an image: ?brand=<id>&image=<image id>. */
+/** Remove an image (?brand=<id>&image=<image id>) or the separate headline font (?brand=<id>&font=display). */
 export async function DELETE(request: Request) {
   const url = new URL(request.url);
   const brand = url.searchParams.get('brand') ?? '';
   const image = url.searchParams.get('image') ?? '';
   if (!listBrands().includes(brand)) return NextResponse.json({ error: 'That brand no longer exists.' }, { status: 404 });
   try {
+    if (url.searchParams.get('font') === 'display') return NextResponse.json(removeDisplayFont(brand));
     return NextResponse.json(removeImage(brand, image));
   } catch (err) {
     return fail(err);
