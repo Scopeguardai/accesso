@@ -24,6 +24,8 @@ export default async function DesignPreview({ searchParams }: { searchParams: Pr
   const design = asked && choice.success ? resolveDesign(choice.data) : brand.design;
   const palette = q.palette && brand.palettes[q.palette] ? q.palette : brand.defaultPalette;
   const photo = brand.images.find((i) => i.orientation === 'landscape') ?? brand.images[0];
+  // A brand character, when there is one, appears on the quotation slide.
+  const character = brand.graphics.find((g) => g.kind === 'character');
   const second = brand.images.find((i) => i !== photo);
 
   const slides: Slide[] = [
@@ -95,7 +97,14 @@ export default async function DesignPreview({ searchParams }: { searchParams: Pr
         { label: 'Step 3', title: 'Launch', body: 'Where it ends up.' },
       ],
     },
-    { id: 's9', layout: 'quote', quote: 'A quotation slide holds one sourced quote, set large enough to read from the back of the room.', name: 'Name of the person', role: 'Their role' },
+    {
+      id: 's9',
+      layout: 'quote',
+      quote: 'A quotation slide holds one sourced quote, set large enough to read from the back of the room.',
+      name: 'Name of the person',
+      role: 'Their role',
+      ...(character ? { illustration: character.id, theme: 'light' as const } : {}),
+    },
     { id: 's10', layout: 'bigNumber', value: '7 in 10', caption: 'One very large figure', body: 'Used once in a presentation, for the number people should remember.' },
     { id: 's11', layout: 'closing', title: 'Thank you', contacts: [{ label: 'Email', value: 'name@example.com' }, { label: 'Web', value: brand.website || 'example.com' }] },
   ];

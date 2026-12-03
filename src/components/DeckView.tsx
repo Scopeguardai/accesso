@@ -282,20 +282,48 @@ function body(slide: Slide, ctx: Ctx): { bleed?: ReactNode; content: ReactNode }
   }
 }
 
+/** The brand shape, behind the content of cover, section and closing slides: colour on light, one colour on dark. */
+function BrandShape({ decor }: { decor: NonNullable<Brand['decor']> }) {
+  if (decor.src) {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img className="brand-shape" src={decor.src} alt="" aria-hidden="true" />;
+  }
+  if (!decor.mono) return <span className="brand-shape" aria-hidden="true" dangerouslySetInnerHTML={{ __html: decor.colour ?? '' }} />;
+  return (
+    <span className="brand-shape" aria-hidden="true">
+      {decor.colour && <span className="logo-c" dangerouslySetInnerHTML={{ __html: decor.colour }} />}
+      <span className="logo-m" dangerouslySetInnerHTML={{ __html: decor.mono }} />
+    </span>
+  );
+}
+
+const SHAPE_LAYOUTS = new Set(['cover', 'section', 'closing']);
+
 function SlideView({ slide, brand, index }: { slide: Slide; brand: Brand; index: number }) {
   const theme = slide.theme ?? DEFAULT_THEME[slide.layout];
   const { bleed, content } = body(slide, { brand, index });
+  const character =
+    'illustration' in slide && slide.illustration ? brand.graphics.find((g) => g.id === slide.illustration && g.kind === 'character') : undefined;
   return (
     <section
       id={slide.id}
       className={`slide t-${theme} l-${slide.layout}`}
       data-side={slide.layout === 'split' ? slide.imageSide : undefined}
       data-bleed={bleed && slide.layout !== 'closing' ? '' : undefined}
+      data-illustration={character ? '' : undefined}
+      data-shape={brand.decor && SHAPE_LAYOUTS.has(slide.layout) && !character ? '' : undefined}
       aria-label={`Slide ${index + 1}`}
     >
       {bleed}
+      {/* One decoration at a time: a character takes the place of the brand shape. */}
+      {brand.decor && SHAPE_LAYOUTS.has(slide.layout) && !character && <BrandShape decor={brand.decor} />}
+      {character && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img className="illustration" src={`${brand.assetBase}/${character.file}`} alt="" aria-hidden="true" />
+      )}
       <div className="rail">
-        <Logo brand={brand} which="mark" className="rail-mark" />
+        {/* A logo that already holds the symbol does not need it again beside it. */}
+        {!brand.logo.lockup && <Logo brand={brand} which="mark" className="rail-mark" />}
         <Logo brand={brand} which="wordmark" className="rail-word" />
         <span className="rail-copy mono">{brand.copyright}</span>
       </div>

@@ -60,6 +60,22 @@ export const decisionSchema = z.object({
     )
     .max(24)
     .describe('The brand photography to add to the image library; leave out everything that is not'),
+  graphics: z
+    .array(
+      z.object({
+        ids: z
+          .array(z.string().regex(/^(P\d+-[A-Z]\d*|CO\d+)$/, 'Use drawing ids like P6-B, or one cut-out id like CO2.'))
+          .min(1)
+          .max(8)
+          .describe('The drawing id(s) that make up one graphic, or one cut-out id'),
+        kind: z.enum(['shape', 'character']),
+        alt: line(200).min(1).describe('What it shows, plainly'),
+        use: line(300).describe('When a slide should use it'),
+        main: z.boolean().optional().describe('True for the one brand shape that cover, section and closing slides show'),
+      }),
+    )
+    .max(16)
+    .describe('The brand shapes and illustrated characters the guidelines define; none if they define none'),
   guide: z.string().trim().min(400).max(24000).describe('The brand rules for presentation designers, in Markdown'),
   notes: z.array(line(300)).max(10).describe('Only real gaps, conflicts or stand-in fonts a person should know about'),
 });

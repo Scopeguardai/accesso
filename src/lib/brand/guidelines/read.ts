@@ -143,9 +143,15 @@ export function colourCodes(text: string): string[] {
 export function svgOf(group: Shape[], box: Box, mono: boolean): string {
   const pad = larger(box) * 0.02;
   const view = [box[0] - pad, box[1] - pad, width(box) + pad * 2, height(box) + pad * 2].map(num).join(' ');
+  const strokeOf = (s: Shape, colour: string) =>
+    s.stroke
+      ? ` stroke="${colour}" stroke-width="${num(s.stroke.width)}" stroke-linecap="${['butt', 'round', 'square'][s.stroke.cap] ?? 'butt'}" stroke-linejoin="${['miter', 'round', 'bevel'][s.stroke.join] ?? 'miter'}"`
+      : '';
   let paths: string;
   if (!mono) {
-    paths = group.map((s) => `<path d="${s.d}"${s.evenOdd ? ' fill-rule="evenodd"' : ''} fill="${s.fill.toUpperCase()}"/>`).join('');
+    paths = group
+      .map((s) => `<path d="${s.d}"${s.evenOdd ? ' fill-rule="evenodd"' : ''} fill="${s.fill === 'none' ? 'none' : s.fill.toUpperCase()}"${strokeOf(s, s.stroke?.colour.toUpperCase() ?? '')}/>`)
+      .join('');
   } else {
     // In one colour, a detail drawn on top of a shape in another colour (the sun on a circle, a
     // white knockout) must stay visible, so it becomes a hole in the shape beneath it.
@@ -153,8 +159,8 @@ export function svgOf(group: Shape[], box: Box, mono: boolean): string {
     const own: number[] = [];
     group.forEach((s, i) => {
       let under = -1;
-      for (let j = i - 1; j >= 0; j -= 1) {
-        if (group[j].fill !== s.fill && inside(s.box, group[j].box) && width(s.box) * height(s.box) < width(group[j].box) * height(group[j].box) * 0.9) {
+      for (let j = i - 1; j >= 0 && s.fill !== 'none' && !s.stroke; j -= 1) {
+        if (group[j].fill !== 'none' && group[j].fill !== s.fill && inside(s.box, group[j].box) && width(s.box) * height(s.box) < width(group[j].box) * height(group[j].box) * 0.9) {
           under = j;
           break;
         }
@@ -165,9 +171,11 @@ export function svgOf(group: Shape[], box: Box, mono: boolean): string {
     paths = own
       .map((i) => {
         const extra = holes.get(i);
+        const g = group[i];
+        const outline = strokeOf(g, 'currentColor') + (g.fill === 'none' ? ' fill="none"' : '');
         return extra
-          ? `<path d="${group[i].d}${extra.join('')}" fill-rule="evenodd"/>`
-          : `<path d="${group[i].d}"${group[i].evenOdd ? ' fill-rule="evenodd"' : ''}/>`;
+          ? `<path d="${g.d}${extra.join('')}" fill-rule="evenodd"${outline}/>`
+          : `<path d="${g.d}"${g.evenOdd ? ' fill-rule="evenodd"' : ''}${outline}/>`;
       })
       .join('');
   }
@@ -183,8 +191,9 @@ const near = (a: string, b: string) => {
 function coloursOf(group: Shape[]): string[] {
   const area = new Map<string, number>();
   for (const s of group) {
-    const c = s.fill.toUpperCase();
-    area.set(c, (area.get(c) ?? 0) + width(s.box) * height(s.box));
+    const a = width(s.box) * height(s.box);
+    if (s.fill !== 'none') area.set(s.fill.toUpperCase(), (area.get(s.fill.toUpperCase()) ?? 0) + a);
+    if (s.stroke) area.set(s.stroke.colour.toUpperCase(), (area.get(s.stroke.colour.toUpperCase()) ?? 0) + a * 0.2);
   }
   return [...area.entries()].sort((a, b) => b[1] - a[1]).map(([c]) => c);
 }
@@ -322,17 +331,21 @@ export async function readGuidelines(bytes: Uint8Array): Promise<Reading> {
     const pictures: Box[] = [];
     let all: Shape[] = [];
     if (ops.fnArray.length <= 250_000) {
-      all = pageShapes(ops, OPS, vt, pictures).filter((s) => s.box[2] > 0 && s.box[3] > 0 && s.box[0] < view.width && s.box[1] < view.height);
+      all = pageShapes(ops, OPS, vt, pictures, true).filter((s) => s.box[2] > 0 && s.box[3] > 0 && s.box[0] < view.width && s.box[1] < view.height);
     }
     const pageArea = view.width * view.height;
-    const backgrounds = all.filter((s) => width(s.box) * height(s.box) > pageArea * 0.5);
+    // A page background is a plain block covering most of the page; a large curved shape may be a brand shape.
+    const isBackground = (s: Shape) => s.fill !== 'none' && width(s.box) * height(s.box) > pageArea * (s.rect || isBlob(s) ? 0.5 : 0.92);
+    const backgrounds = all.filter(isBackground);
     const background = backgrounds.length ? backgrounds[backgrounds.length - 1].fill.toUpperCase() : null;
+    const isLarge = (s: Shape) => !s.rect && width(s.box) * height(s.box) > pageArea * 0.2;
     const shapes = all.filter((s) => {
-      const area = width(s.box) * height(s.box);
-      if (area > pageArea * 0.5) return false;
+      if (isBackground(s) || isLarge(s)) return false;
       if (Math.min(width(s.box), height(s.box)) < 1.2) return false;
       return true;
     });
+    // Large shapes are kept out of grouping, or everything drawn over them would join them.
+    const bigOnes = all.filter((s) => !isBackground(s) && isLarge(s));
 
     // Swatches: plain filled blocks of a decent size standing on their own, with text beside them.
     const swatches: Swatch[] = [];
@@ -344,7 +357,10 @@ export async function readGuidelines(bytes: Uint8Array): Promise<Reading> {
       if (!plainGroups.has(s)) continue;
       if (shapes.some((o) => o !== s && !o.rect && inside(s.box, o.box))) continue;
       const area = width(s.box) * height(s.box);
-      const plain = s.rect || isBlob(s);
+      if (s.fill === 'none') continue;
+      // A swatch is a square-cornered or round block: a rectangle, or a circle-like shape about as wide as it is tall.
+      const ratio = width(s.box) / Math.max(1, height(s.box));
+      const plain = s.rect || (isBlob(s) && ratio > 0.8 && ratio < 1.25);
       if (!plain || Math.min(width(s.box), height(s.box)) < 18 || area > pageArea * 0.2) continue;
       const holds = shapes.some((o) => o !== s && inside(o.box, s.box) && width(o.box) * height(o.box) < area * 0.9);
       if (holds) continue;
@@ -362,7 +378,7 @@ export async function readGuidelines(bytes: Uint8Array): Promise<Reading> {
         if (larger(box) < 24 || Math.min(width(box), height(box)) < 6) return false;
         if (g.every((s) => s.rect)) return false;
         if (g.length === 1 && isBlob(g[0]) && swatches.some((w) => w.box === g[0].box)) return false;
-        if (g.length > 400) return false;
+        if (g.length > 2500) return false;
         return true;
       })
       .sort((a, b) => larger(b.box) - larger(a.box))
@@ -401,6 +417,20 @@ export async function readGuidelines(bytes: Uint8Array): Promise<Reading> {
         parts: idx.map((i) => partIds[i]),
         alsoOn: [],
         group,
+      });
+    }
+    for (const big of bigOnes) {
+      made.push({
+        id: nextId(),
+        page: n,
+        kind: 'drawing',
+        box: big.box,
+        colours: coloursOf([big]),
+        shapes: 1,
+        svg: svgOf([big], big.box, false),
+        mono: svgOf([big], big.box, true),
+        alsoOn: [],
+        group: [big],
       });
     }
     for (const box of pictures) {

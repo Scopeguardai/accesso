@@ -595,9 +595,22 @@ void (async () => {
 
     // Photos come out whole; the blank block and the icon do not, and a photo placed twice comes out once.
     const photos = await extractPhotos(bytes, reading.pageCount);
-    assert.equal(photos.length, 6);
-    assert.ok(photos.every((p) => p.jpeg.subarray(0, 2).toString('hex') === 'ffd8' && Math.max(p.width, p.height) >= 640));
-    assert.deepEqual(photos.find((p) => p.page === 11 && p.alsoOn.includes(12))?.alsoOn, [12]);
+    const real = photos.filter((p) => p.kind === 'photo');
+    assert.equal(real.length, 6);
+    assert.ok(real.every((p) => p.jpeg.subarray(0, 2).toString('hex') === 'ffd8' && Math.max(p.width, p.height) >= 640));
+    assert.equal(real.filter((p) => p.alsoOn.length === 1).length, 1, 'a photo placed on two pages comes out once');
+    // A picture with a see-through background is a cut-out (here, a character), kept as PNG.
+    const cutout = photos.find((p) => p.kind === 'cutout');
+    assert.ok(cutout && cutout.id === 'CO1' && cutout.jpeg.subarray(1, 4).toString() === 'PNG');
+
+    // The brand shape stands on its own; the drawn character keeps its outlines; neither is a colour swatch.
+    const shapesPage = reading.pages.find((p) => p.heading === 'The wave')!;
+    const wave = reading.candidates.find((c) => c.page === shapesPage.n && c.shapes === 1 && c.colours[0] === '#0E6B63' && c.box[2] - c.box[0] > 400);
+    assert.ok(wave, 'the large wave is a drawing of its own, apart from the small one beside it');
+    assert.equal(shapesPage.swatches.length, 0);
+    const charactersPage = reading.pages.find((p) => p.heading.startsWith('Meet'))!;
+    const kettle = reading.candidates.find((c) => c.page === charactersPage.n && c.shapes >= 5);
+    assert.ok(kettle && /stroke="#14262B"/.test(kettle.svg!), 'the character keeps its drawn outlines');
 
     const decision = decisionSchema.parse({
       summary: 'A complete brand book.',
@@ -612,7 +625,12 @@ void (async () => {
       fonts: { headline: { family: 'Montserrat', weight: 700, page: 9 }, body: { family: 'Source Serif 4', weight: 400, page: 9 } },
       type: { headingCase: 'as written', headingTracking: -10, labelFont: 'headline', labelCase: 'capitals', labelTracking: 120 },
       design: { look: 'clean', cover: 'dark', corners: 'square', why: 'Calm layouts.' },
-      photos: [{ id: photos[0].id, alt: 'Mist over a forested mountainside', use: 'A cover or a quiet section opener' }],
+      photos: [{ id: real[0].id, alt: 'Mist over a forested mountainside', use: 'A cover or a quiet section opener' }],
+      graphics: [
+        { ids: [wave.id], kind: 'shape', main: true, alt: 'The wave, rising from the bottom edge', use: 'Covers and title pages' },
+        { ids: [kettle.id], kind: 'character', alt: 'Kaffe the kettle, smiling', use: 'Tips, how-tos and good news' },
+        { ids: [cutout.id], kind: 'character', alt: 'Lunde the puffin', use: 'Trips, seasons and the weather' },
+      ],
       guide: `## Voice\nWarm and plain. Never invent facts, figures, names or quotes.\n\n## Logo\n${'Use the full-colour logo on light backgrounds. '.repeat(10)}`,
       notes: [],
     });
@@ -622,6 +640,8 @@ void (async () => {
         : null;
     assert.deepEqual(await checkDecision(decision, reading, onGoogle, photos), []);
     assert.ok((await checkDecision({ ...decision, photos: [{ id: 'PH99', alt: 'x', use: '' }] }, reading, onGoogle, photos)).some((p) => p.includes('PH99')));
+    const twoMains = decision.graphics.map((g) => ({ ...g, main: true }));
+    assert.ok((await checkDecision({ ...decision, graphics: twoMains }, reading, onGoogle, photos)).some((p) => p.includes('main')));
     const wrong = await checkDecision(
       {
         ...decision,
@@ -646,6 +666,13 @@ void (async () => {
       const added = after.images.find((i) => i.id === applied.photos[0].image)!;
       assert.equal(added.source, `Brand guidelines, page ${photos[0].page}`);
       assert.equal(added.alt, 'Mist over a forested mountainside');
+      assert.deepEqual(after.graphics.map((g) => [g.kind, g.main, g.file.split('.').pop()]), [
+        ['shape', true, 'svg'],
+        ['character', false, 'svg'],
+        ['character', false, 'png'],
+      ]);
+      assert.ok(after.graphics[0].mono, 'the shape has a one-colour version for dark slides');
+      assert.ok(loadBrand(id).decor?.colour?.includes('#0E6B63'), 'slides get the shape in its own colours');
       assert.match(after.logo.wordmarkColour ?? '', /#0E6B63/);
       assert.match(after.logo.wordmark, /currentColor/);
       assert.match(after.logo.mark, /evenodd/, 'the symbol is taken from the logo, with its cut-out');
@@ -657,6 +684,7 @@ void (async () => {
       const undone = restoreSnapshot(id);
       assert.equal(undone.logo.wordmarkColour, undefined);
       assert.equal(undone.images.length, 0, 'undo takes the added photos out again');
+      assert.equal(undone.graphics.length, 0, 'and the shapes and characters');
       assert.deepEqual(undone.type, {});
       assert.ok(undone.palettes.every((p) => p.source?.startsWith('the starter set')));
     } finally {

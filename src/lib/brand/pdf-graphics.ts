@@ -10,7 +10,16 @@ export type FoundGraphic = { svg: string; page: number; from: string };
 
 export type Matrix = [number, number, number, number, number, number];
 export type Box = [number, number, number, number];
-export type Shape = { d: string; box: Box; evenOdd: boolean; rect: boolean; fill: string };
+export type Shape = {
+  d: string;
+  box: Box;
+  evenOdd: boolean;
+  rect: boolean;
+  /** The fill colour, or 'none' for a line that is only stroked. */
+  fill: string;
+  /** For outlined artwork: the stroke, in page units. */
+  stroke?: { colour: string; width: number; cap: number; join: number };
+};
 
 const MAX_PAGES = 40;
 const MAX_FOUND = 24;
@@ -33,7 +42,7 @@ export const inside = (a: Box, b: Box) => a[0] >= b[0] - 0.5 && a[1] >= b[1] - 0
 export const gap = (a: Box, b: Box) => Math.max(a[0] - b[2], b[0] - a[2], a[1] - b[3], b[1] - a[3], 0);
 
 /** One path from the PDF library's packed form, moved into page coordinates. */
-function readPath(data: ArrayLike<number>, m: Matrix): { d: string; box: Box; rect: boolean } | null {
+function readPath(data: ArrayLike<number>, m: Matrix): { d: string; box: Box; rect: boolean; curves: number; lines: number } | null {
   const parts: string[] = [];
   const box: Box = [Infinity, Infinity, -Infinity, -Infinity];
   let lines = 0;
@@ -75,7 +84,7 @@ function readPath(data: ArrayLike<number>, m: Matrix): { d: string; box: Box; re
     return null;
   }
   if (parts.length < 2 || box[0] === Infinity) return null;
-  return { d: parts.join(''), box, rect: subpaths === 1 && curves === 0 && lines <= 4 && isAxisRect(data) };
+  return { d: parts.join(''), box, rect: subpaths === 1 && curves === 0 && lines <= 4 && isAxisRect(data), curves, lines };
 }
 
 /** True for a plain upright rectangle: every edge runs straight across or straight up. */
@@ -102,27 +111,45 @@ export function pageShapes(
   OPS: Record<string, number>,
   flip: Matrix,
   pictures?: Box[],
+  /** Also take stroked outlines (drawn artwork), leaving out straight guide lines, frames and dashed lines. */
+  withStrokes = false,
 ): Shape[] {
   const shapes: Shape[] = [];
-  let ctm: Matrix = flip;
-  let fill = '#000000';
-  const stack: { ctm: Matrix; fill: string }[] = [];
+  type State = { ctm: Matrix; fill: string; stroke: string; lineWidth: number; dashed: boolean; cap: number; join: number };
+  let st: State = { ctm: flip, fill: '#000000', stroke: '#000000', lineWidth: 1, dashed: false, cap: 0, join: 0 };
+  let ctm = st.ctm;
+  let fill = st.fill;
+  const stack: State[] = [];
+  const save = () => stack.push({ ...st, ctm, fill });
+  const restore = () => {
+    const top = stack.pop();
+    if (top) {
+      st = top;
+      ({ ctm, fill } = top);
+    }
+  };
   const fills = new Set([OPS.fill, OPS.eoFill, OPS.fillStroke, OPS.eoFillStroke, OPS.closeFillStroke, OPS.closeEOFillStroke]);
+  const strokes = new Set([OPS.stroke, OPS.closeStroke, OPS.fillStroke, OPS.eoFillStroke, OPS.closeFillStroke, OPS.closeEOFillStroke]);
   const evenOdd = new Set([OPS.eoFill, OPS.eoFillStroke, OPS.closeEOFillStroke]);
   ops.fnArray.forEach((fn, i) => {
     const args = ops.argsArray[i] as unknown[] | null;
-    if (fn === OPS.save) stack.push({ ctm, fill });
-    else if (fn === OPS.restore) {
-      const top = stack.pop();
-      if (top) ({ ctm, fill } = top);
-    } else if (fn === OPS.transform && args) ctm = multiply(ctm, args as Matrix);
+    if (fn === OPS.save) save();
+    else if (fn === OPS.restore) restore();
+    else if (fn === OPS.transform && args) ctm = multiply(ctm, args as Matrix);
     else if (fn === OPS.paintFormXObjectBegin) {
-      stack.push({ ctm, fill });
+      save();
       const matrix = args?.[0] as ArrayLike<number> | null;
       if (matrix && matrix.length === 6) ctm = multiply(ctm, Array.from(matrix) as Matrix);
     } else if (fn === OPS.paintFormXObjectEnd) {
-      const top = stack.pop();
-      if (top) ({ ctm, fill } = top);
+      restore();
+    } else if (fn === OPS.setStrokeRGBColor && typeof args?.[0] === 'string') st.stroke = args[0].toLowerCase();
+    else if (fn === OPS.setStrokeTransparent) st.stroke = 'none';
+    else if (fn === OPS.setLineWidth && typeof args?.[0] === 'number') st.lineWidth = args[0];
+    else if (fn === OPS.setLineCap && typeof args?.[0] === 'number') st.cap = args[0];
+    else if (fn === OPS.setLineJoin && typeof args?.[0] === 'number') st.join = args[0];
+    else if (fn === OPS.setDash) {
+      const pattern = args?.[0] as ArrayLike<number> | null;
+      st.dashed = !!pattern && pattern.length > 0;
     } else if ((fn === OPS.paintImageXObject || fn === OPS.paintInlineImageXObject) && pictures) {
       // A picture is drawn into the unit square, so its corners are where the matrix puts that square.
       const pts = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([x, y]) => [ctm[0] * x + ctm[2] * y + ctm[4], ctm[1] * x + ctm[3] * y + ctm[5]]);
@@ -131,10 +158,30 @@ export function pageShapes(
       pictures.push([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]);
     } else if (fn === OPS.setFillRGBColor && typeof args?.[0] === 'string') fill = args[0].toLowerCase();
     else if (fn === OPS.setFillTransparent) fill = 'none';
-    else if (fn === OPS.constructPath && args && fills.has(args[0] as number) && fill !== 'none') {
+    else if (fn === OPS.constructPath && args) {
+      const op = args[0] as number;
+      const filled = fills.has(op) && fill !== 'none';
+      const scale = Math.sqrt(Math.abs(ctm[0] * ctm[3] - ctm[1] * ctm[2]));
+      const width = Math.max(st.lineWidth, 0.1) * scale;
+      const stroked = withStrokes && strokes.has(op) && st.stroke !== 'none' && !st.dashed && width >= 0.3;
+      if (!filled && !stroked) return;
       const data = (args[1] as ArrayLike<number>[] | null)?.[0];
       const path = data && data.length <= 60_000 ? readPath(data, ctm) : null;
-      if (path) shapes.push({ ...path, evenOdd: evenOdd.has(args[0] as number), fill });
+      if (!path) return;
+      // Straight strokes are guides, rules, frames and crossings-out, not artwork.
+      const outline = stroked && path.curves > 0;
+      if (!filled && !outline) return;
+      const { curves: _c, lines: _l, ...shape } = path;
+      if (outline) {
+        const pad = width / 2;
+        shape.box = [shape.box[0] - pad, shape.box[1] - pad, shape.box[2] + pad, shape.box[3] + pad];
+      }
+      shapes.push({
+        ...shape,
+        evenOdd: evenOdd.has(op),
+        fill: filled ? fill : 'none',
+        ...(outline ? { stroke: { colour: st.stroke, width, cap: st.cap, join: st.join } } : {}),
+      });
     }
   });
   return shapes;
@@ -146,8 +193,11 @@ export function clusters(shapes: Shape[]): Shape[][] {
   const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
   for (let a = 0; a < shapes.length; a += 1) {
     for (let b = a + 1; b < shapes.length; b += 1) {
-      const reach = 0.3 * Math.min(larger(shapes[a].box), larger(shapes[b].box));
-      if (gap(shapes[a].box, shapes[b].box) <= reach) parent[find(a)] = find(b);
+      // Shapes in different colours join only where they touch: two separate drawings side by side stay apart.
+      const [p, q] = [shapes[a], shapes[b]];
+      const sameColour = p.fill === q.fill || p.fill === 'none' || q.fill === 'none';
+      const reach = sameColour ? 0.3 * Math.min(larger(p.box), larger(q.box)) : 1;
+      if (gap(p.box, q.box) <= reach) parent[find(a)] = find(b);
     }
   }
   const groups = new Map<number, Shape[]>();

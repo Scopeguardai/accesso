@@ -66,6 +66,8 @@ export type DesignData = {
   images: { id: string; file: string; orientation: string; alt: string; use: string; source?: string; usedBy: number }[];
   starters: string[];
   guide: string;
+  /** Brand shapes and illustrated characters; main marks the shape drawn on cover, section and closing slides. */
+  graphics: { id: string; kind: 'shape' | 'character'; file: string; mono?: string; alt: string; use: string; source?: string; main: boolean; usedBy: number }[];
 };
 
 function imagesIn(slide: Slide): string[] {
@@ -118,6 +120,17 @@ export function designData(brandId: string): DesignData {
     })),
     starters: b.starters,
     guide: b.guide,
+    graphics: b.graphics.map((g) => ({
+      id: g.id,
+      kind: g.kind,
+      file: g.file,
+      ...(g.mono ? { mono: g.mono } : {}),
+      alt: g.alt,
+      use: g.use,
+      ...(g.source ? { source: g.source } : {}),
+      main: b.brandShape === g.id,
+      usedBy: decks.filter((d) => d.slides.some((s) => 'illustration' in s && s.illustration === g.id)).length,
+    })),
   };
 }
 
@@ -175,10 +188,12 @@ type RawBrand = {
   fonts: Record<'sans' | 'mono', { family: string; file: string; weight: string }> & {
     display?: { family: string; file: string; weight: string };
   };
-  logo: { wordmark: string; mark: string; wordmarkColour?: string; markColour?: string };
+  logo: { wordmark: string; mark: string; wordmarkColour?: string; markColour?: string; lockup?: boolean };
   type?: TypeSettings;
   images: { id: string; file: string; orientation: string; alt: string; use: string; source?: string }[];
   starters: string[];
+  graphics?: { id: string; kind: 'shape' | 'character'; file: string; mono?: string; alt: string; use: string; source?: string }[];
+  brandShape?: string;
 };
 
 function brandFiles(brandId: string) {
@@ -243,8 +258,19 @@ export function saveDesign(brandId: string, input: DesignInput): DesignData {
 }
 
 /** Replace the wordmark or the symbol with an uploaded SVG, cleaned first. */
-export function replaceLogo(brandId: string, which: 'wordmark' | 'mark', svgText: string, colourText?: string): DesignData {
+export function replaceLogo(
+  brandId: string,
+  which: 'wordmark' | 'mark',
+  svgText: string,
+  colourText?: string,
+  /** For the wordmark: whether it is a lockup that already includes the symbol. */
+  lockup = false,
+): DesignData {
   const { file, raw, publicDir } = brandFiles(brandId);
+  if (which === 'wordmark') {
+    if (lockup) raw.logo.lockup = true;
+    else delete raw.logo.lockup;
+  }
   const svg = sanitizeSvg(svgText, raw.name);
   const current = path.join(publicDir, raw.logo[which]);
   if (!current.startsWith(publicDir + path.sep) || !raw.logo[which].endsWith('.svg')) {
@@ -398,7 +424,7 @@ export function snapshotBrand(brandId: string) {
   fs.rmSync(keep, { recursive: true, force: true });
   fs.mkdirSync(keep, { recursive: true });
   for (const f of ['brand.json', 'BRAND.md']) fs.copyFileSync(path.join(dir, f), path.join(keep, f));
-  for (const sub of ['logo', 'fonts', 'images']) {
+  for (const sub of ['logo', 'fonts', 'images', 'graphics']) {
     const from = path.join(publicDir, sub);
     if (fs.existsSync(from)) fs.cpSync(from, path.join(keep, `public-${sub}`), { recursive: true });
   }
@@ -412,7 +438,7 @@ export function restoreSnapshot(brandId: string): DesignData {
   const { dir, file, publicDir } = brandFiles(brandId);
   const keep = path.join(dir, BEFORE);
   if (!fs.existsSync(path.join(keep, 'brand.json'))) throw new DesignError('There is nothing to undo.');
-  for (const sub of ['logo', 'fonts', 'images']) {
+  for (const sub of ['logo', 'fonts', 'images', 'graphics']) {
     const saved = path.join(keep, `public-${sub}`);
     fs.rmSync(path.join(publicDir, sub), { recursive: true, force: true });
     if (fs.existsSync(saved)) fs.cpSync(saved, path.join(publicDir, sub), { recursive: true });
@@ -456,5 +482,105 @@ export function setFromGuidelines(
   if (Object.keys(input.type).length) raw.type = input.type;
   else delete raw.type;
   writeAtomic(path.join(dir, 'BRAND.md'), `${input.guide.trim()}\n`);
+  return commit(brandId, file, raw);
+}
+
+/* ---------- Brand shapes and illustrated characters ---------- */
+
+export const MAX_GRAPHICS = 30;
+
+export type GraphicInput = {
+  kind: 'shape' | 'character';
+  /** An SVG in its own colours, or a PNG with a see-through background. */
+  svg?: string;
+  png?: Buffer;
+  /** For a shape drawn as SVG: the one-colour version. */
+  mono?: string;
+  alt: string;
+  use: string;
+  source?: string;
+};
+
+export function addGraphic(brandId: string, input: GraphicInput): DesignData {
+  const { file, raw, publicDir } = brandFiles(brandId);
+  const graphics = raw.graphics ?? [];
+  if (graphics.length >= MAX_GRAPHICS) throw new AssetError(`The library holds up to ${MAX_GRAPHICS} graphics. Remove one first.`);
+  const alt = input.alt.trim();
+  if (!alt) throw new AssetError('Say what the graphic shows: the agent chooses characters by it.');
+  if (alt.length > 200 || input.use.trim().length > 300) {
+    throw new AssetError('Keep the notes short: under 200 characters for what it shows, 300 for when to use it.');
+  }
+  const base = slugify(alt, input.kind).slice(0, 40);
+  let id = base;
+  for (let n = 2; graphics.some((g) => g.id === id); n += 1) id = `${base}-${n}`;
+  fs.mkdirSync(path.join(publicDir, 'graphics'), { recursive: true });
+  let rel: string;
+  let monoRel: string | undefined;
+  if (input.svg) {
+    rel = `graphics/${id}.svg`;
+    writeAtomic(path.join(publicDir, rel), `${sanitizeSvg(input.svg, raw.name)}\n`);
+    if (input.mono) {
+      monoRel = `graphics/${id}-mono.svg`;
+      writeAtomic(path.join(publicDir, monoRel), `${sanitizeSvg(input.mono, raw.name)}\n`);
+    }
+  } else if (input.png) {
+    const info = imageInfo(input.png);
+    if (!info || info.ext !== 'png') throw new AssetError('Use an SVG, or a PNG with a see-through background.');
+    if (input.png.length > 6_000_000) throw new AssetError('That picture is too large. Use one under 6 MB.');
+    rel = `graphics/${id}.png`;
+    fs.writeFileSync(path.join(publicDir, rel), input.png);
+  } else {
+    throw new AssetError('Choose an SVG or PNG file.');
+  }
+  graphics.push({
+    id,
+    kind: input.kind,
+    file: rel,
+    ...(monoRel ? { mono: monoRel } : {}),
+    alt,
+    use: input.use.trim(),
+    ...(input.source ? { source: input.source.slice(0, 120) } : {}),
+  });
+  raw.graphics = graphics;
+  // The first shape a brand gets is the one its slides show, until another is chosen.
+  if (input.kind === 'shape' && !raw.brandShape) raw.brandShape = id;
+  return commit(brandId, file, raw);
+}
+
+export function updateGraphic(
+  brandId: string,
+  id: string,
+  change: { alt?: string; use?: string; kind?: 'shape' | 'character'; main?: boolean },
+): DesignData {
+  const { file, raw } = brandFiles(brandId);
+  const g = (raw.graphics ?? []).find((x) => x.id === id);
+  if (!g) throw new DesignError('That graphic is no longer in the library. Reload the page.');
+  if (change.alt !== undefined) {
+    if (!change.alt.trim() || change.alt.length > 200) throw new AssetError('Say what the graphic shows, in under 200 characters.');
+    g.alt = change.alt.trim();
+  }
+  if (change.use !== undefined) {
+    if (change.use.length > 300) throw new AssetError('Keep when to use it under 300 characters.');
+    g.use = change.use.trim();
+  }
+  if (change.kind) {
+    g.kind = change.kind;
+    if (change.kind === 'character' && raw.brandShape === id) delete raw.brandShape;
+  }
+  if (change.main === true) {
+    if (g.kind !== 'shape') throw new DesignError('Only a shape can be drawn on the slides.');
+    raw.brandShape = id;
+  } else if (change.main === false && raw.brandShape === id) delete raw.brandShape;
+  return commit(brandId, file, raw);
+}
+
+export function removeGraphic(brandId: string, id: string): DesignData {
+  const { file, raw, publicDir } = brandFiles(brandId);
+  const g = (raw.graphics ?? []).find((x) => x.id === id);
+  if (!g) throw new DesignError('That graphic is no longer in the library. Reload the page.');
+  raw.graphics = (raw.graphics ?? []).filter((x) => x.id !== id);
+  if (raw.brandShape === id) delete raw.brandShape;
+  removeInside(publicDir, g.file);
+  if (g.mono) removeInside(publicDir, g.mono);
   return commit(brandId, file, raw);
 }

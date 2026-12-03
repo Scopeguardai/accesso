@@ -32,10 +32,18 @@ const common = {
 
 const short = (n: number) => z.string().min(1).max(n);
 
+/** A brand character drawn beside the content, on the layouts with room for one. */
+const illustration = z
+  .string()
+  .max(60)
+  .optional()
+  .describe('Id of a character from the brand graphics, drawn beside the content. Use sparingly');
+
 export const slideSchema = z.discriminatedUnion('layout', [
   z.object({
     ...common,
     layout: z.literal('cover'),
+    illustration,
     title: short(80).optional().describe('Omit to show the logo alone'),
     subtitle: short(120).optional().describe('Defaults to the brand tagline'),
   }),
@@ -49,6 +57,7 @@ export const slideSchema = z.discriminatedUnion('layout', [
   z.object({
     ...common,
     layout: z.literal('section'),
+    illustration,
     title: short(40),
     body: short(240).optional(),
     image: imageRef.optional(),
@@ -56,6 +65,7 @@ export const slideSchema = z.discriminatedUnion('layout', [
   z.object({
     ...common,
     layout: z.literal('statement'),
+    illustration,
     heading: short(110),
     body: short(360).optional(),
     stat: z.object({ value: short(12), label: short(60) }).optional(),
@@ -88,6 +98,7 @@ export const slideSchema = z.discriminatedUnion('layout', [
   z.object({
     ...common,
     layout: z.literal('quote'),
+    illustration,
     quote: short(280),
     name: short(60).optional(),
     role: short(80).optional(),
@@ -126,6 +137,7 @@ export const slideSchema = z.discriminatedUnion('layout', [
   z.object({
     ...common,
     layout: z.literal('closing'),
+    illustration,
     title: short(40),
     contacts: z.array(z.object({ label: short(20), value: short(80) })).max(3).optional(),
   }),

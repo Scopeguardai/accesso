@@ -1,5 +1,17 @@
 import { MAX_IMAGES } from '../assets';
-import { addImage, COLOUR_ROLES, removeDisplayFont, replaceFont, replaceLogo, setFromGuidelines, snapshotBrand, type ColourRole } from '../design';
+import {
+  addGraphic,
+  addImage,
+  COLOUR_ROLES,
+  MAX_GRAPHICS,
+  removeDisplayFont,
+  replaceFont,
+  replaceLogo,
+  setFromGuidelines,
+  snapshotBrand,
+  updateGraphic,
+  type ColourRole,
+} from '../design';
 import { loadBrand } from '../load';
 import { HEADINGS } from '../looks';
 import { unionBox, type Shape } from '../pdf-graphics';
@@ -44,7 +56,7 @@ async function buildLogo(ids: string[], reading: Reading, bytes: Uint8Array): Pr
   for (const c of picked) for (const s of c.group ?? []) if (!shapes.includes(s)) shapes.push(s);
   if (shapes.length === 0) return null;
   const box = unionBox(shapes);
-  const fills = [...new Set(shapes.map((s) => s.fill.toUpperCase()))];
+  const fills = [...new Set(shapes.flatMap((s) => [s.fill, s.stroke?.colour ?? 'none']).filter((c) => c !== 'none').map((c) => c.toUpperCase()))];
   // A logo drawn in one plain dark or light colour gains nothing from a colour version.
   const plain = fills.length === 1 && greyish(fills[0]) && (lightness(fills[0]) < 0.25 || lightness(fills[0]) > 0.9);
   const allLight = fills.every((f) => lightness(f) > 0.92);
@@ -79,7 +91,9 @@ export async function applyDecision(
   step('Putting the logo in');
   const logo = await buildLogo(d.logo.primary, reading, bytes);
   if (!logo) throw new Error('The chosen logo could not be taken from the PDF.');
-  replaceLogo(brandId, 'wordmark', logo.mono, logo.colour);
+  // A lockup (symbol and wordmark set together) already shows the symbol wherever the logo appears.
+  const lockup = d.logo.primary.length > 1 || d.logo.primary.some((id) => !!reading.candidates.find((c) => c.id === id)?.parts?.length);
+  replaceLogo(brandId, 'wordmark', logo.mono, logo.colour, lockup);
   let symbol: Applied['logo']['symbol'] = 'kept';
   const ownSymbol = d.logo.symbol?.length ? await buildLogo(d.logo.symbol, reading, bytes) : null;
   const fromLogo = ownSymbol ? null : symbolPart(d.logo.primary, reading);
@@ -167,8 +181,44 @@ export async function applyDecision(
     }
   }
 
+  // Shapes and characters: drawings keep their colours (and shapes get a one-colour version); cut-outs stay pictures.
+  const graphics: NonNullable<Applied['graphics']> = [];
+  if (d.graphics.length) step('Adding shapes and characters');
+  for (const pick of d.graphics) {
+    if (loadBrand(brandId).graphics.length >= MAX_GRAPHICS) {
+      notes.push(`The graphics library is full (${MAX_GRAPHICS}), so some shapes or characters were not added.`);
+      break;
+    }
+    try {
+      const cut = pick.ids.length === 1 ? photos.find((p) => p.id === pick.ids[0] && p.kind === 'cutout') : undefined;
+      let page = cut?.page ?? 0;
+      let input: Parameters<typeof addGraphic>[1] | null = null;
+      if (cut) input = { kind: pick.kind, png: cut.jpeg, alt: pick.alt, use: pick.use };
+      else {
+        const parts = pick.ids.map((id) => reading.candidates.find((c) => c.id === id)).filter((c): c is Candidate => !!c && c.kind === 'drawing');
+        const shapes: Shape[] = [];
+        for (const c of parts) for (const sh of c.group ?? []) if (!shapes.includes(sh)) shapes.push(sh);
+        if (shapes.length) {
+          page = parts[0].page;
+          const box = unionBox(shapes);
+          input = { kind: pick.kind, svg: svgOf(shapes, box, false), ...(pick.kind === 'shape' ? { mono: svgOf(shapes, box, true) } : {}), alt: pick.alt, use: pick.use };
+        }
+      }
+      if (!input) continue;
+      const data = addGraphic(brandId, { ...input, source: `Brand guidelines, page ${page}` });
+      const id = data.graphics[data.graphics.length - 1].id;
+      if (pick.main && pick.kind === 'shape') updateGraphic(brandId, id, { main: true });
+      graphics.push({ id, kind: pick.kind, page, main: false });
+    } catch (err) {
+      notes.push(`A ${pick.kind} could not be added: ${(err as Error).message}`);
+    }
+  }
+  const mainShape = loadBrand(brandId).brandShape;
+  for (const g of graphics) g.main = g.id === mainShape;
+
   return {
     summary: d.summary,
+    graphics,
     photos: added,
     pages: reading.pageCount,
     logo: { page: d.logo.page, why: d.logo.why, colour: !!logo.colour, symbol },

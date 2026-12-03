@@ -25,6 +25,18 @@ export type Palette = z.infer<typeof paletteSchema>;
 
 const fontSchema = z.object({ family: z.string(), file: z.string(), weight: z.string() });
 
+/** A brand shape or an illustrated character. Shapes drawn as SVG keep a one-colour version too. */
+const graphicSchema = z.object({
+  id: z.string(),
+  kind: z.enum(['shape', 'character']),
+  file: z.string(),
+  mono: z.string().optional(),
+  alt: z.string(),
+  use: z.string(),
+  source: z.string().optional(),
+});
+export type Graphic = z.infer<typeof graphicSchema>;
+
 const brandSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -37,8 +49,18 @@ const brandSchema = z.object({
   /** sans: body text (and headlines when there is no display font); mono: labels and details; display: headlines. */
   fonts: z.object({ sans: fontSchema, mono: fontSchema, display: fontSchema.optional() }),
   /** wordmark and mark follow the slide's text colour; the colour versions, when there are any, are used on light backgrounds. */
-  logo: z.object({ wordmark: z.string(), mark: z.string(), wordmarkColour: z.string().optional(), markColour: z.string().optional() }),
+  logo: z.object({
+    wordmark: z.string(),
+    mark: z.string(),
+    wordmarkColour: z.string().optional(),
+    markColour: z.string().optional(),
+    /** The wordmark is a lockup that already includes the symbol. */
+    lockup: z.boolean().optional(),
+  }),
   type: typeSchema.optional(),
+  graphics: z.array(graphicSchema).default([]),
+  /** The shape drawn on cover, section and closing slides. */
+  brandShape: z.string().optional(),
   /** The deck design: which look, and a few options. Left out, the brand gets the default look. */
   design: designChoiceSchema.optional(),
   defaultPalette: z.string(),
@@ -60,6 +82,8 @@ export type Brand = Omit<z.infer<typeof brandSchema>, 'design'> & {
   guide: string;
   /** Inline SVG markup, so the logo can take its colour from the slide; the colour versions keep their own colours. */
   svg: { wordmark: string; mark: string; wordmarkColour?: string; markColour?: string };
+  /** The brand shape for cover, section and closing slides: SVG markup, or a picture's address. */
+  decor?: { colour?: string; mono?: string; src?: string };
 };
 
 const cache = new Map<string, Brand>();
@@ -87,6 +111,16 @@ export function loadBrand(brandId: string): Brand {
       ...(data.logo.markColour ? { markColour: readSvg(data.logo.markColour) } : {}),
     },
   };
+  const shape = data.brandShape ? data.graphics.find((g) => g.id === data.brandShape && g.kind === 'shape') : undefined;
+  if (shape) {
+    try {
+      brand.decor = shape.file.endsWith('.svg')
+        ? { colour: readSvg(shape.file), ...(shape.mono ? { mono: readSvg(shape.mono) } : {}) }
+        : { src: `${data.assetBase}/${shape.file}` };
+    } catch {
+      // A missing file leaves the slides without the shape rather than failing them.
+    }
+  }
   cache.set(brandId, brand);
   return brand;
 }

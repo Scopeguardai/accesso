@@ -300,6 +300,59 @@ body {
   z-index: 2;
 }
 
+/* The brand shape: behind the content of cover, section and closing slides, in the
+   corner. In its own colours on light slides, in the accent colour on dark ones. */
+.brand-shape {
+  position: absolute;
+  right: -2%;
+  bottom: -5%;
+  width: 40%;
+  height: 70%;
+  z-index: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  color: var(--c-accent);
+  pointer-events: none;
+}
+.brand-shape svg {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: 100%;
+}
+.deck img.brand-shape {
+  object-fit: contain;
+  object-position: right bottom;
+}
+.slide[data-bleed] .brand-shape {
+  display: none;
+}
+.slide[data-shape] .stage {
+  padding-right: 34%;
+}
+.deck[data-cover='accent'] :is(.l-cover, .l-closing) .brand-shape {
+  color: var(--c-on-accent);
+  opacity: 0.22;
+}
+
+/* A brand character beside the content; the text keeps clear of it. */
+.deck img.illustration {
+  position: absolute;
+  right: 5%;
+  bottom: 7%;
+  width: 32%;
+  height: 68%;
+  object-fit: contain;
+  object-position: right bottom;
+  z-index: 2;
+  pointer-events: none;
+}
+.slide[data-illustration] .stage {
+  padding-right: 36%;
+}
+
 .pattern {
   position: absolute;
   inset: 0;
@@ -785,6 +838,25 @@ body {
    ===================================================================== */
 
 @media (max-width: 860px) {
+  .brand-shape {
+    width: 42%;
+    height: 34%;
+  }
+  .deck img.illustration {
+    position: relative;
+    right: auto;
+    bottom: auto;
+    display: block;
+    width: 62%;
+    height: auto;
+    max-height: 15rem;
+    margin: 0 auto 1.5rem;
+    order: 3;
+  }
+  .slide:is([data-illustration], [data-shape]) .stage {
+    padding-right: 0;
+  }
+
   .slide {
     --fs-display: clamp(2.6rem, 13.5vw, 4.25rem);
     --fs-h1: clamp(1.8rem, 7.6vw, 2.6rem);

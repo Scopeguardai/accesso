@@ -70,6 +70,17 @@ First brand: **Fossefall**.
   (not logos, mock-ups or "don't" examples) and describes each; they go into Images marked with their
   page (`source` on the image), and Undo takes them out again. A website link still gives a proposal to
   check, as before.
+- **Graphics: brand shapes and illustrated characters** (Design system, Graphics). The guidelines agent
+  takes them from the PDF: drawings keep their colours and drawn outlines (stroked artwork is read too,
+  leaving out straight guide lines and dashed lines), large shapes are kept apart from what is drawn over
+  them, and pictures with a see-through background come out as PNG cut-outs. They are stored in
+  `brand.json` `graphics` (files in `public/brands/<id>/graphics/`) with notes and their page. One shape
+  is `brandShape`: slides draw it behind cover, section and closing slides (in its own colours on light
+  slides, in the accent colour on dark ones), and the text keeps clear of it. Characters are offered to
+  the presentation agent, which can set `illustration` on cover, section, statement, quote and closing
+  slides; a character replaces the shape on its slide. Graphics can also be uploaded (SVG or PNG),
+  described, switched between shape and character, chosen as the slides' shape, or removed. Not in the
+  PowerPoint download yet.
 - **Typography settings.** A brand can have a separate headline font (`fonts.display`) and type settings
   (`type` in brand.json: heading weight, capitals and letter spacing; label font, capitals and spacing),
   edited under Typography, How type is set. Slides use them through CSS variables (`--head`, `--hw`,

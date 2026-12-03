@@ -135,6 +135,14 @@ export function createDeckTools(deckId: string) {
           `Unknown image id(s): ${unknownImages.join(', ')}. Available: ${b.images.map((i) => i.id).join(', ')}.`,
         );
       }
+      const characters = b.graphics.filter((g) => g.kind === 'character');
+      if ('illustration' in next && next.illustration && !characters.some((g) => g.id === next.illustration)) {
+        return fail(
+          characters.length
+            ? `Unknown character "${next.illustration}". Available: ${characters.map((g) => g.id).join(', ')}.`
+            : 'This brand has no characters; leave illustration out.',
+        );
+      }
       const client = deck().client;
       const badSources = (next.sources ?? []).filter((s) => !readKnowledge(client, s));
       if (badSources.length) {

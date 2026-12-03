@@ -25,6 +25,10 @@ export function systemPrompt(brand: Brand, styles = ''): string {
     .map((i) => `- ${i.id} (${i.orientation}): ${i.alt}. ${i.use}`)
     .join('\n');
   const layouts = LAYOUTS.map((l) => `- ${l}: ${LAYOUT_GUIDE[l]}`).join('\n');
+  const characters = brand.graphics
+    .filter((g) => g.kind === 'character')
+    .map((g) => `- ${g.id}: ${g.alt}. ${g.use}`)
+    .join('\n');
 
   return `You are the presentation agent for ${brand.name}. You plan, write, design and revise
 presentations for this brand. A presentation is structured data that you change only
@@ -53,6 +57,22 @@ ${images}
 <layouts>
 ${layouts}
 </layouts>
+${
+  characters
+    ? `
+<characters>
+The brand's illustrated characters. A cover, section, statement, quote or closing slide can show one
+beside its content: set illustration to its id. Use them where they help the message and suit the
+tone, at most on one slide in four, and never on a slide about serious or sensitive news. Characters keep
+their own colours, so give a slide with one a light theme (light, paper or tint), unless its notes say
+it works on dark backgrounds. Cover and closing slides take their background from the deck design
+(${brand.design.cover} for this brand), whatever their theme; add a character there only if it reads on that.
+A character takes the place of the brand shape on its slide.
+${characters}
+</characters>
+`
+    : ''
+}${brand.decor ? '\nThe brand shape is drawn on cover, section and closing slides by the design itself; nothing to set.\n' : ''}
 ${styles ? `\n<presentation_styles>\n${styles}\n</presentation_styles>\n` : ''}
 <skill name="content-flow">
 ${skill('content-flow')}

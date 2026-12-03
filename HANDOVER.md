@@ -86,7 +86,15 @@ the old one-colour logo gallery for PDFs is gone (websites keep it). Website lin
 Photos (added later the same evening): extracted whole with unpdf `extractImages`, filtered (under 400 px,
 plain blocks, mostly transparent, repeats by fingerprint), offered to the agent as contact sheets, added to
 Images with `source: "Brand guidelines, page N"` and a licence reminder on screen; Undo restores the image
-folder. Graphics (patterns, icons, illustrations) are not extracted yet: there is nowhere to keep or use them.
+folder.
+Graphics (added the same night; the owner chose "shapes as decoration, agent places characters"): stroked
+outlines and large shapes are now read (`pageShapes(..., withStrokes)`), shapes in different colours only
+join where they touch, swatches must be square or round, see-through pictures are cut-outs (`CO1`). The
+decision has `graphics`; `apply.ts` adds them with `addGraphic`. Slides: `.brand-shape` and
+`img.illustration` in `deck.css` (`data-shape`, `data-illustration` keep text clear), `logo.lockup` hides
+the separate symbol where the logo already includes it. Gradients in artwork are still lost, and characters
+on dark covers can vanish (the agent is told to keep them to light slides). Tested with the fictional book's
+wave, a drawn kettle and a PNG puffin; the agents have not run with a key here.
 
 ## PowerPoint export (3 December)
 

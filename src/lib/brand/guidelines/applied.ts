@@ -20,6 +20,8 @@ export type Applied = {
   type: TypeSettings;
   design: Design & { why: string };
   tagline?: string;
+  /** Shapes and characters added to the graphics library; main is the shape slides show. */
+  graphics?: { id: string; kind: 'shape' | 'character'; page: number; main: boolean }[];
   /** Photos added to the image library: their image ids and the page each came from. */
   photos: { image: string; page: number }[];
   /** The headings of the brand rules written from the guidelines. */

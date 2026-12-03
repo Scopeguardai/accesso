@@ -9,12 +9,15 @@ import type { Box, Matrix } from '../pdf-graphics';
 
 export type Photo = {
   id: string;
+  /** A photo fills its rectangle; a cut-out has a see-through background (an illustration, a character, a shape). */
+  kind: 'photo' | 'cutout';
   page: number;
   /** Where it sits on the page, in points. */
   box: Box;
   /** Its own size, in pixels, as placed in the PDF. */
   width: number;
   height: number;
+  /** The picture to keep: JPEG for a photo, PNG (with its see-through background) for a cut-out. */
   jpeg: Buffer;
   thumb: Buffer;
   /** Other pages it is placed on. */
@@ -81,7 +84,8 @@ export async function extractPhotos(bytes: Uint8Array, pageCount: number, step?:
           const stats = await sharp(rgba, raw).stats();
           const alpha = stats.channels[3]?.mean ?? 255;
           const spread = Math.max(...stats.channels.slice(0, 3).map((c) => c.stdev));
-          if (spread < 10 || alpha < 60) continue;
+          if (spread < 10 || alpha < 25) continue;
+          const kind: Photo['kind'] = alpha < 235 ? 'cutout' : 'photo';
           const print = await fingerprint(sharp, rgba, width, height);
           const same = found.find((f) => (img.key && f.key === img.key) || distance(f.print, print) <= 4);
           if (same) {
@@ -90,15 +94,16 @@ export async function extractPhotos(bytes: Uint8Array, pageCount: number, step?:
             if (same.page !== n && !same.alsoOn.includes(n)) same.alsoOn.push(n);
             if (width * height <= same.width * same.height) continue;
           }
-          const base = sharp(rgba, raw).flatten({ background: '#ffffff' });
-          const jpeg = await base
-            .clone()
-            .resize({ width: MAX_SIDE, height: MAX_SIDE, fit: 'inside', withoutEnlargement: true })
-            .jpeg({ quality: 86, mozjpeg: true })
-            .toBuffer();
-          const thumb = await base.clone().resize({ width: 360, height: 270, fit: 'inside' }).jpeg({ quality: 72 }).toBuffer();
+          const base = sharp(rgba, raw);
+          const sized = base.clone().resize({ width: MAX_SIDE, height: MAX_SIDE, fit: 'inside', withoutEnlargement: true });
+          const jpeg =
+            kind === 'photo'
+              ? await sized.flatten({ background: '#ffffff' }).jpeg({ quality: 86, mozjpeg: true }).toBuffer()
+              : await sized.png({ compressionLevel: 9 }).toBuffer();
+          const thumb = await base.clone().flatten({ background: '#ececec' }).resize({ width: 360, height: 270, fit: 'inside' }).jpeg({ quality: 72 }).toBuffer();
           const entry = {
             id: '',
+            kind,
             page: n,
             box,
             width,
@@ -126,7 +131,8 @@ export async function extractPhotos(bytes: Uint8Array, pageCount: number, step?:
     .sort((a, b) => b.area - a.area)
     .slice(0, MAX_PHOTOS)
     .sort((a, b) => a.page - b.page || a.box[1] - b.box[1] || a.box[0] - b.box[0])
-    .map(({ print: _p, key: _k, area: _a, ...p }, i) => ({ ...p, id: `PH${i + 1}` }));
+    .map(({ print: _p, key: _k, area: _a, ...p }) => p)
+    .map((p, _i, all) => ({ ...p, id: `${p.kind === 'photo' ? 'PH' : 'CO'}${all.filter((q) => q.kind === p.kind).indexOf(p) + 1}` }));
 }
 
 /** A contact sheet: up to twelve photos with their ids, for the agent to look at together. */

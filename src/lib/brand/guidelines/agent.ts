@@ -28,12 +28,13 @@ How to work:
 1. Read the index and the text. Find the pages that present the primary logo, the colours, the typography, and
    layout or design principles.
 2. Look at those pages with view_page: at least the primary logo page and the colour page, and the typography and
-   layout pages when there are any. A page picture shows each drawing that could be the logo outlined with its
-   letter: magenta outlines are lockups (drawings set together, such as a symbol beside a wordmark), orange are single
-   drawings, blue are pictures (raster images).
-3. Check your logo choice with view_logo: it shows it in full colour on white and in one colour on dark.
+   layout pages when there are any, and the pages about graphic elements, shapes or characters. A page picture shows
+   each drawing outlined with its letter: magenta outlines are lockups (drawings set together, such as a symbol beside a
+   wordmark), orange are single drawings, blue are pictures (raster images).
+3. Check your logo choice, and any shape or character, with view_drawing: it shows the drawing in full colour on white
+   and in one colour on dark.
 4. Check every typeface you will use with check_font.
-5. When the index lists photos, look at them with view_photos, and at the page of any photo you are unsure about.
+5. When the index lists photos or cut-outs, look at them with view_photos, and at the page of any you are unsure about.
 6. Call apply_guidelines once with the whole decision. If it is rejected, fix what it names and call it again.
 
 Logo:
@@ -89,6 +90,17 @@ crossed out: the cross is drawn on the page, so look at the page), and placehold
 shows, plainly, in one sentence) and use (when a slide should use it: a cover, a section opener, a slide about people,
 a quiet background). The slides' agent chooses images by these words. Choose none if none qualify.
 
+Graphics: the brand shapes and illustrated characters the guidelines define as part of the identity, usually on pages
+about graphic elements, shapes, patterns, illustration or characters.
+- shape: a graphic device the brand uses, such as a curve, a frame, a pattern element or a large background form. Take
+  the cleanest example: the largest version on its own, in brand colours. Set main on the one the guidelines use most
+  prominently, such as on covers and title pages; only one. Cover, section and closing slides will show it.
+- character: each illustrated character or mascot once, its cleanest full-figure version: the drawing ids, or a cut-out
+  id (CO1 ...) when it is a picture with a see-through background.
+- Leave out the logo, icons, interface elements, charts and diagrams, photographs, examples of misuse, and decoration
+  that is only part of an example layout. Choose none if the guidelines define none.
+- alt: what it shows; use: when a slide should use it (for characters, the moods and topics it suits).
+
 Brand rules (guide): Markdown for designers of slides, with these sections: Who the brand is, Voice, Logo, Colour,
 Typography, Layout, Imagery, then any other topic the guidelines stress (such as iconography, charts, accessibility).
 Write plain, specific rules in your own words with the guidelines' values: colour codes and proportions, clear space,
@@ -127,12 +139,15 @@ export function indexOf(reading: Reading, photos: Photo[] = []): string {
     const bits = [
       `Page ${p.n}${p.heading ? `: "${p.heading}"` : ''}.`,
       p.background ? `Background ${p.background}.` : '',
-      shown.length ? `Logo candidates: ${shown.join('; ')}${cs.length > 12 ? `; and ${cs.length - 12} smaller ones` : ''}.` : '',
+      shown.length ? `Drawings: ${shown.join('; ')}${cs.length > 12 ? `; and ${cs.length - 12} smaller ones` : ''}.` : '',
       p.swatches.length ? `Swatches: ${p.swatches.map((s) => `${s.colour} "${s.label}"`).join('; ')}.` : '',
       p.codes.length ? `Colour codes in the text: ${p.codes.join(' ')}.` : '',
-      pics.length
-        ? `Photos: ${pics.map((ph) => `${ph.id} (${ph.width}×${ph.height} px, shown ${pt(ph.box[2] - ph.box[0])}×${pt(ph.box[3] - ph.box[1])} pt${ph.alsoOn.length ? `; also on page ${ph.alsoOn.join(', ')}` : ''})`).join('; ')}.`
-        : '',
+      ...(['photo', 'cutout'] as const).map((kind) => {
+        const some = pics.filter((ph) => ph.kind === kind);
+        return some.length
+          ? `${kind === 'photo' ? 'Photos' : 'Cut-outs (pictures with a see-through background)'}: ${some.map((ph) => `${ph.id} (${ph.width}×${ph.height} px, shown ${pt(ph.box[2] - ph.box[0])}×${pt(ph.box[3] - ph.box[1])} pt${ph.alsoOn.length ? `; also on page ${ph.alsoOn.join(', ')}` : ''})`).join('; ')}.`
+          : '';
+      }),
     ].filter(Boolean);
     lines.push(bits.join(' '));
   }
@@ -171,9 +186,22 @@ export async function checkDecision(
   }
   if (!/never invent facts, figures, names or quotes/i.test(d.guide)) problems.push('guide: include "Never invent facts, figures, names or quotes." under Voice.');
   const ids = d.photos.map((p) => p.id);
-  const unknown = ids.filter((id) => !photos.some((p) => p.id === id));
+  const unknown = ids.filter((id) => !photos.some((p) => p.id === id && p.kind === 'photo'));
   if (unknown.length) problems.push(`photos: ${unknown.join(', ')} ${unknown.length === 1 ? 'is' : 'are'} not in the index.`);
   if (new Set(ids).size !== ids.length) problems.push('photos: each photo once.');
+  d.graphics.forEach((g, i) => {
+    const cut = g.ids.filter((id) => id.startsWith('CO'));
+    if (cut.length && (g.ids.length > 1 || !photos.some((p) => p.id === cut[0] && p.kind === 'cutout'))) {
+      problems.push(`graphics[${i}]: a cut-out is one id on its own, from the index.`);
+      return;
+    }
+    if (cut.length) return;
+    const parts = g.ids.map(byId);
+    if (parts.some((c) => !c || c.kind !== 'drawing')) problems.push(`graphics[${i}]: use drawing ids from the index.`);
+    else if (new Set(parts.map((c) => c!.page)).size > 1) problems.push(`graphics[${i}]: every id must be on one page.`);
+  });
+  if (d.graphics.filter((g) => g.main).length > 1) problems.push('graphics: set main on one shape only.');
+  if (d.graphics.some((g) => g.main && g.kind !== 'shape')) problems.push('graphics: only a shape can be main.');
   return problems;
 }
 
@@ -232,13 +260,13 @@ export async function runGuidelines(brandId: string, label: string, bytes: Uint8
           },
         ),
         sdk.tool(
-          'view_logo',
-          'See logo candidates as they would be used: in full colour on white and in one colour on dark. Give one id, or several that make up one logo.',
+          'view_drawing',
+          'See drawings (a logo, a shape, a character) as they would be used: in full colour on white and in one colour on dark. Give one id, or several that make up one drawing.',
           { ids: decisionSchema.shape.logo.shape.primary },
           async ({ ids }) => {
             const picked = ids.map(byId);
             if (picked.some((c) => !c)) return text('Use ids from the index, like P4-D.', true);
-            if (logoViews >= 12) return text('You have checked 12 logos, the limit.', true);
+            if (logoViews >= 16) return text('You have checked 16 drawings, the limit.', true);
             logoViews += 1;
             const drawings = picked.filter((c): c is Candidate => !!c && c.kind === 'drawing');
             if (drawings.length === 0) return text('That is a picture; look at it on its page with view_page.');
@@ -256,7 +284,7 @@ export async function runGuidelines(brandId: string, label: string, bytes: Uint8
         ),
         sdk.tool(
           'view_photos',
-          'See the photos from the index as a contact sheet of up to twelve, each labelled with its id and page. Sheet 1 holds PH1 to PH12, sheet 2 PH13 to PH24, and so on.',
+          'See the photos and cut-outs from the index as contact sheets of up to twelve, each labelled with its id and page, in page order.',
           { sheet: decisionSchema.shape.logo.shape.page.describe('Which sheet, from 1') },
           async ({ sheet }) => {
             const some = photos.slice((sheet - 1) * 12, sheet * 12);
@@ -330,7 +358,7 @@ ${reading.pages
         // Its own tools and nothing else: no files, shell or web.
         tools: [],
         mcpServers: { guidelines: server },
-        allowedTools: ['view_page', 'view_logo', 'view_photos', 'check_font', 'apply_guidelines'].map((t) => `mcp__guidelines__${t}`),
+        allowedTools: ['view_page', 'view_drawing', 'view_photos', 'check_font', 'apply_guidelines'].map((t) => `mcp__guidelines__${t}`),
         permissionMode: 'dontAsk',
         settingSources: [],
         persistSession: false,

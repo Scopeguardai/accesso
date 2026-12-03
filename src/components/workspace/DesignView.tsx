@@ -11,6 +11,7 @@ import { trackingText } from '@/lib/brand/type';
 import BrandFolder from './BrandFolder';
 import PowerPointTemplate from './PowerPointTemplate';
 import TypeSettings from './TypeSettings';
+import Graphics from './Graphics';
 import { sendGuidelines } from './folder-upload';
 import { useAutosize } from './Composer';
 import './design.css';
@@ -47,6 +48,7 @@ const SECTIONS = [
   ['colours', 'Colour palettes'],
   ['type', 'Typography'],
   ['images', 'Images'],
+  ['graphics', 'Graphics'],
   ['rules', 'Brand rules'],
   ['briefs', 'Example briefs'],
 ] as const;
@@ -1467,6 +1469,8 @@ export default function DesignView({
           <p className="ds-note">JPG, PNG or WebP. Adding and removing images is saved straight away.</p>
         </section>
 
+        <Graphics data={saved} version={assetVersion} onSaved={syncAssets} />
+
         <section id="ds-rules" className="ds-sec">
           <h2>Brand rules</h2>
           <p className="ds-lede">
@@ -1632,6 +1636,32 @@ function AppliedCard({
             {LOOK_INFO[a.design.look].name}, with a {a.design.cover} cover and {a.design.corners} corners. {a.design.why}
           </dd>
         </div>
+        {(a.graphics ?? []).length > 0 && (
+          <div>
+            <dt>Graphics</dt>
+            <dd>
+              <span className="ds-applied-photos">
+                {(a.graphics ?? []).map((g) => {
+                  const lib = saved.graphics.find((x) => x.id === g.id);
+                  return lib ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img key={g.id} className="ds-applied-graphic" src={`${saved.assetBase}/${lib.file}`} alt={lib.alt} title={`${lib.alt} (page ${g.page})`} />
+                  ) : null;
+                })}
+              </span>
+              <span>
+                {(() => {
+                  const list = a.graphics ?? [];
+                  const shapes = list.filter((g) => g.kind === 'shape').length;
+                  const characters = list.length - shapes;
+                  const parts = [shapes ? `${shapes} ${shapes === 1 ? 'shape' : 'shapes'}` : '', characters ? `${characters} ${characters === 1 ? 'character' : 'characters'}` : ''].filter(Boolean);
+                  const main = list.find((g) => g.main);
+                  return `${parts.join(' and ')} added to Graphics.${main ? ` The shape from page ${main.page} now sits on cover, section and closing slides.` : ''}${characters ? ' The agent adds characters to slides where they fit.' : ''}`;
+                })()}
+              </span>
+            </dd>
+          </div>
+        )}
         <div>
           <dt>Photos</dt>
           <dd>
