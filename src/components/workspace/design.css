@@ -1438,3 +1438,22 @@
     gap: 0.25rem;
   }
 }
+
+.ds .ds-applied-photos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.ds .ds-applied-photos img {
+  width: 5.5rem;
+  height: 3.7rem;
+  object-fit: cover;
+  border-radius: 0.3rem;
+  box-shadow: 0 0 0 1px var(--line-2);
+}
+
+.ds .ds-img-source {
+  color: var(--mut);
+  font-size: 0.75rem;
+}

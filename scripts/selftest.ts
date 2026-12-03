@@ -35,6 +35,7 @@ import { checkDecision } from '../src/lib/brand/guidelines/agent';
 import { applyDecision } from '../src/lib/brand/guidelines/apply';
 import { decisionSchema } from '../src/lib/brand/guidelines/decision';
 import { colourCodes, parseFontName, readGuidelines } from '../src/lib/brand/guidelines/read';
+import { extractPhotos } from '../src/lib/brand/guidelines/photos';
 import { restoreSnapshot } from '../src/lib/brand/design';
 
 let passed = 0;
@@ -592,6 +593,12 @@ void (async () => {
     assert.ok(reading.fonts.some((f) => f.family === 'Montserrat' && f.weights.includes(700)));
     assert.ok(reading.fonts.some((f) => f.family === 'Source Serif 4'));
 
+    // Photos come out whole; the blank block and the icon do not, and a photo placed twice comes out once.
+    const photos = await extractPhotos(bytes, reading.pageCount);
+    assert.equal(photos.length, 6);
+    assert.ok(photos.every((p) => p.jpeg.subarray(0, 2).toString('hex') === 'ffd8' && Math.max(p.width, p.height) >= 640));
+    assert.deepEqual(photos.find((p) => p.page === 11 && p.alsoOn.includes(12))?.alsoOn, [12]);
+
     const decision = decisionSchema.parse({
       summary: 'A complete brand book.',
       logo: { page: 4, primary: [lockup.id], why: 'The primary logo page.' },
@@ -605,6 +612,7 @@ void (async () => {
       fonts: { headline: { family: 'Montserrat', weight: 700, page: 9 }, body: { family: 'Source Serif 4', weight: 400, page: 9 } },
       type: { headingCase: 'as written', headingTracking: -10, labelFont: 'headline', labelCase: 'capitals', labelTracking: 120 },
       design: { look: 'clean', cover: 'dark', corners: 'square', why: 'Calm layouts.' },
+      photos: [{ id: photos[0].id, alt: 'Mist over a forested mountainside', use: 'A cover or a quiet section opener' }],
       guide: `## Voice\nWarm and plain. Never invent facts, figures, names or quotes.\n\n## Logo\n${'Use the full-colour logo on light backgrounds. '.repeat(10)}`,
       notes: [],
     });
@@ -612,7 +620,8 @@ void (async () => {
       ['montserrat', 'sourceserif4', 'arimo'].includes(family.toLowerCase().replace(/[^a-z0-9]/g, ''))
         ? { family, dir: 'ofl/x', files: [{ filename: 'x.ttf', style: 'normal' as const, weight: 400 }], axis: null, category: 'SANS_SERIF' }
         : null;
-    assert.deepEqual(await checkDecision(decision, reading, onGoogle), []);
+    assert.deepEqual(await checkDecision(decision, reading, onGoogle, photos), []);
+    assert.ok((await checkDecision({ ...decision, photos: [{ id: 'PH99', alt: 'x', use: '' }] }, reading, onGoogle, photos)).some((p) => p.includes('PH99')));
     const wrong = await checkDecision(
       {
         ...decision,
@@ -631,8 +640,12 @@ void (async () => {
     const id = createBrand({ name: 'Guidelines Test', tagline: '', website: '' });
     try {
       const unavailable = new Map([['montserrat', null], ['sourceserif4', null]]);
-      const applied = await applyDecision(id, decision, reading, bytes, unavailable, () => {});
+      const applied = await applyDecision(id, decision, reading, bytes, unavailable, () => {}, photos);
       const after = designData(id);
+      assert.equal(applied.photos.length, 1);
+      const added = after.images.find((i) => i.id === applied.photos[0].image)!;
+      assert.equal(added.source, `Brand guidelines, page ${photos[0].page}`);
+      assert.equal(added.alt, 'Mist over a forested mountainside');
       assert.match(after.logo.wordmarkColour ?? '', /#0E6B63/);
       assert.match(after.logo.wordmark, /currentColor/);
       assert.match(after.logo.mark, /evenodd/, 'the symbol is taken from the logo, with its cut-out');
@@ -643,6 +656,7 @@ void (async () => {
       assert.ok(applied.fonts.every((f) => f.how === 'kept') && applied.notes.some((n) => n.includes('Upload the Source Serif 4')));
       const undone = restoreSnapshot(id);
       assert.equal(undone.logo.wordmarkColour, undefined);
+      assert.equal(undone.images.length, 0, 'undo takes the added photos out again');
       assert.deepEqual(undone.type, {});
       assert.ok(undone.palettes.every((p) => p.source?.startsWith('the starter set')));
     } finally {

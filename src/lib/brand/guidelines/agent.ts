@@ -5,6 +5,7 @@ import { LOOK_INFO, LOOKS } from '../looks';
 import { applyDecision } from './apply';
 import { contrastProblems, decisionSchema, type Decision } from './decision';
 import { findGoogleFont, type GoogleFamily } from './fonts';
+import { contactSheet, extractPhotos, type Photo } from './photos';
 import type { Candidate, Reading } from './read';
 import { annotatedPage, logoPreview } from './render';
 
@@ -32,7 +33,8 @@ How to work:
    drawings, blue are pictures (raster images).
 3. Check your logo choice with view_logo: it shows it in full colour on white and in one colour on dark.
 4. Check every typeface you will use with check_font.
-5. Call apply_guidelines once with the whole decision. If it is rejected, fix what it names and call it again.
+5. When the index lists photos, look at them with view_photos, and at the page of any photo you are unsure about.
+6. Call apply_guidelines once with the whole decision. If it is rejected, fix what it names and call it again.
 
 Logo:
 - The primary logo is the one the guidelines present as the main or master logo, usually on its own page, in full
@@ -79,6 +81,14 @@ Deck design: choose the look whose description best matches the guidelines' layo
 show, the cover background (dark, light or accent) that matches how the guidelines present covers and title pages,
 and the corners (square, soft, round) of their pictures and panels.
 
+Photos: the index lists the photographs placed in the PDF (PH1, PH2 ...), taken out at full quality; repeats and
+icons are already left out. Choose the ones that are the brand's own photography: people, places, products and work
+as the brand shows them, especially on its photography or imagery pages. Leave out: logos and graphics, screenshots,
+mock-ups of devices or printed matter, charts, photos shown as examples of what not to do (on a "don't" page, or
+crossed out: the cross is drawn on the page, so look at the page), and placeholders. For each, write alt (what it
+shows, plainly, in one sentence) and use (when a slide should use it: a cover, a section opener, a slide about people,
+a quiet background). The slides' agent chooses images by these words. Choose none if none qualify.
+
 Brand rules (guide): Markdown for designers of slides, with these sections: Who the brand is, Voice, Logo, Colour,
 Typography, Layout, Imagery, then any other topic the guidelines stress (such as iconography, charts, accessibility).
 Write plain, specific rules in your own words with the guidelines' values: colour codes and proportions, clear space,
@@ -97,10 +107,18 @@ const pt = (n: number) => Math.round(n);
 const size = (c: Candidate) => `${pt(c.box[2] - c.box[0])}×${pt(c.box[3] - c.box[1])} pt`;
 
 /** The index of pages the agent starts from. */
-export function indexOf(reading: Reading): string {
+export function indexOf(reading: Reading, photos: Photo[] = []): string {
   const lines: string[] = [];
   for (const p of reading.pages) {
-    const cs = reading.candidates.filter((c) => c.page === p.n);
+    const pics = photos.filter((ph) => ph.page === p.n);
+    // A placed picture that is one of the photos is listed once, as a photo.
+    const overlap = (a: Candidate['box'], b: Candidate['box']) => {
+      const w = Math.min(a[2], b[2]) - Math.max(a[0], b[0]);
+      const h = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
+      return w > 0 && h > 0 ? (w * h) / ((a[2] - a[0]) * (a[3] - a[1])) : 0;
+    };
+    const placed = photos.flatMap((ph) => ph.placements.filter((pl) => pl.page === p.n));
+    const cs = reading.candidates.filter((c) => c.page === p.n && !(c.kind === 'picture' && placed.some((pl) => overlap(c.box, pl.box) > 0.8)));
     const shown = cs.slice(0, 12).map((c) => {
       const what = c.kind === 'picture' ? 'picture' : c.parts ? `lockup of ${c.parts.join(' + ')}` : `${c.shapes} shape${c.shapes === 1 ? '' : 's'}`;
       const where = c.alsoOn.length > 2 ? `; the same drawing is on ${c.alsoOn.length} other pages, so probably a header or footer` : '';
@@ -112,6 +130,9 @@ export function indexOf(reading: Reading): string {
       shown.length ? `Logo candidates: ${shown.join('; ')}${cs.length > 12 ? `; and ${cs.length - 12} smaller ones` : ''}.` : '',
       p.swatches.length ? `Swatches: ${p.swatches.map((s) => `${s.colour} "${s.label}"`).join('; ')}.` : '',
       p.codes.length ? `Colour codes in the text: ${p.codes.join(' ')}.` : '',
+      pics.length
+        ? `Photos: ${pics.map((ph) => `${ph.id} (${ph.width}×${ph.height} px, shown ${pt(ph.box[2] - ph.box[0])}×${pt(ph.box[3] - ph.box[1])} pt${ph.alsoOn.length ? `; also on page ${ph.alsoOn.join(', ')}` : ''})`).join('; ')}.`
+        : '',
     ].filter(Boolean);
     lines.push(bits.join(' '));
   }
@@ -123,7 +144,12 @@ export function indexOf(reading: Reading): string {
 }
 
 /** Everything a decision must satisfy beyond its shape; each problem is worded for the agent to fix. */
-export async function checkDecision(d: Decision, reading: Reading, lookUp: (family: string) => Promise<GoogleFamily | null>): Promise<string[]> {
+export async function checkDecision(
+  d: Decision,
+  reading: Reading,
+  lookUp: (family: string) => Promise<GoogleFamily | null>,
+  photos: Photo[] = [],
+): Promise<string[]> {
   const byId = (id: string) => reading.candidates.find((c) => c.id === id);
   const problems: string[] = [];
   const primary = d.logo.primary.map(byId);
@@ -144,6 +170,10 @@ export async function checkDecision(d: Decision, reading: Reading, lookUp: (fami
     if (named && pick.substitute) problems.push(`fonts.${role}: ${pick.family} is on Google Fonts, so no substitute is needed.`);
   }
   if (!/never invent facts, figures, names or quotes/i.test(d.guide)) problems.push('guide: include "Never invent facts, figures, names or quotes." under Voice.');
+  const ids = d.photos.map((p) => p.id);
+  const unknown = ids.filter((id) => !photos.some((p) => p.id === id));
+  if (unknown.length) problems.push(`photos: ${unknown.join(', ')} ${unknown.length === 1 ? 'is' : 'are'} not in the index.`);
+  if (new Set(ids).size !== ids.length) problems.push('photos: each photo once.');
   return problems;
 }
 
@@ -162,8 +192,15 @@ export async function runGuidelines(brandId: string, label: string, bytes: Uint8
       if (!checked.has(k)) checked.set(k, await findGoogleFont(family));
       return checked.get(k)!;
     };
+    let photos: Photo[] = [];
+    try {
+      photos = await extractPhotos(bytes, reading.pageCount, step);
+    } catch {
+      photos = [];
+    }
     let decision: Decision | null = null;
     let views = 0;
+    let sheets = 0;
     let logoViews = 0;
     const text = (t: string, isError = false) => ({ content: [{ type: 'text' as const, text: t }], ...(isError ? { isError: true } : {}) });
     const byId = (id: string) => reading.candidates.find((c) => c.id === id);
@@ -218,6 +255,24 @@ export async function runGuidelines(brandId: string, label: string, bytes: Uint8
           },
         ),
         sdk.tool(
+          'view_photos',
+          'See the photos from the index as a contact sheet of up to twelve, each labelled with its id and page. Sheet 1 holds PH1 to PH12, sheet 2 PH13 to PH24, and so on.',
+          { sheet: decisionSchema.shape.logo.shape.page.describe('Which sheet, from 1') },
+          async ({ sheet }) => {
+            const some = photos.slice((sheet - 1) * 12, sheet * 12);
+            if (some.length === 0) return text(photos.length ? `There are ${Math.ceil(photos.length / 12)} sheets.` : 'The guidelines have no photos.', true);
+            if (sheets >= 8) return text('You have looked at 8 sheets, the limit.', true);
+            sheets += 1;
+            step('Looking at the photos');
+            try {
+              const jpeg = await contactSheet(some);
+              return { content: [{ type: 'image' as const, data: jpeg.toString('base64'), mimeType: 'image/jpeg' }] };
+            } catch {
+              return text('Those photos could not be shown.', true);
+            }
+          },
+        ),
+        sdk.tool(
           'check_font',
           'Check whether a typeface is on Google Fonts, so its files can be added for free. Gives its weights.',
           { family: decisionSchema.shape.fonts.shape.body.shape.family },
@@ -239,7 +294,7 @@ export async function runGuidelines(brandId: string, label: string, bytes: Uint8
               return text(`Rejected. ${parsed.error.issues.slice(0, 8).map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`, true);
             }
             const d = parsed.data;
-            const problems = await checkDecision(d, reading, lookUp);
+            const problems = await checkDecision(d, reading, lookUp, photos);
             if (problems.length) return text(`Rejected. ${problems.join(' ')}`, true);
             decision = d;
             return text('Accepted. It will be applied when you finish.');
@@ -255,7 +310,7 @@ The deck designs (looks) to choose from:
 ${looks}
 
 <index>
-${indexOf(reading)}
+${indexOf(reading, photos)}
 </index>
 
 <guidelines>
@@ -275,7 +330,7 @@ ${reading.pages
         // Its own tools and nothing else: no files, shell or web.
         tools: [],
         mcpServers: { guidelines: server },
-        allowedTools: ['view_page', 'view_logo', 'check_font', 'apply_guidelines'].map((t) => `mcp__guidelines__${t}`),
+        allowedTools: ['view_page', 'view_logo', 'view_photos', 'check_font', 'apply_guidelines'].map((t) => `mcp__guidelines__${t}`),
         permissionMode: 'dontAsk',
         settingSources: [],
         persistSession: false,
@@ -288,7 +343,7 @@ ${reading.pages
       }
     }
     if (!decision) throw new Error('The agent could not work the brand out from these guidelines. Try again, or set it up by hand.');
-    const applied = await applyDecision(brandId, decision, reading, bytes, checked, step);
+    const applied = await applyDecision(brandId, decision, reading, bytes, checked, step, photos);
     endGuidelines(brandId, { source: label, applied });
   } catch (err) {
     endGuidelines(brandId, { source: label, error: (err as Error).message });

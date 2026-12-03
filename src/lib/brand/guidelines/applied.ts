@@ -20,6 +20,8 @@ export type Applied = {
   type: TypeSettings;
   design: Design & { why: string };
   tagline?: string;
+  /** Photos added to the image library: their image ids and the page each came from. */
+  photos: { image: string; page: number }[];
   /** The headings of the brand rules written from the guidelines. */
   rules: string[];
   notes: string[];

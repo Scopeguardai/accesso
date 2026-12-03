@@ -50,6 +50,8 @@ const brandSchema = z.object({
       orientation: z.enum(['landscape', 'portrait', 'square']),
       alt: z.string(),
       use: z.string(),
+      /** Where the image came from, when it was not uploaded by hand (such as a page of the brand guidelines). */
+      source: z.string().optional(),
     }),
   ),
 });

@@ -50,6 +50,16 @@ export const decisionSchema = z.object({
     labelTracking: z.number().min(-50).max(500).describe('In thousandths of an em'),
   }),
   design: z.object({ look: z.enum(LOOKS), cover: z.enum(COVERS), corners: z.enum(CORNERS), why: line(300) }),
+  photos: z
+    .array(
+      z.object({
+        id: z.string().regex(/^PH\d+$/, 'Use a photo id from the index, like PH3.'),
+        alt: line(200).min(1).describe('What the photo shows, plainly, in one sentence'),
+        use: line(300).describe('When a slide should use it, such as a cover, a section opener or a slide about people'),
+      }),
+    )
+    .max(24)
+    .describe('The brand photography to add to the image library; leave out everything that is not'),
   guide: z.string().trim().min(400).max(24000).describe('The brand rules for presentation designers, in Markdown'),
   notes: z.array(line(300)).max(10).describe('Only real gaps, conflicts or stand-in fonts a person should know about'),
 });

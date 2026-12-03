@@ -65,7 +65,11 @@ First brand: **Fossefall**.
   (`guidelines/apply.ts`): the logo in full colour and in one colour (details on top of a shape become
   cut-outs), fonts downloaded from Google's font repository on GitHub (a free stand-in when the named
   font is commercial), and the rest saved together. A copy of the brand is kept first, so **Undo** puts it
-  back. A website link still gives a proposal to check, as before.
+  back. Photos placed in the PDF are taken out at full quality (`guidelines/photos.ts`; icons, blank
+  blocks and repeats left out); the agent sees them as contact sheets, keeps the brand's own photography
+  (not logos, mock-ups or "don't" examples) and describes each; they go into Images marked with their
+  page (`source` on the image), and Undo takes them out again. A website link still gives a proposal to
+  check, as before.
 - **Typography settings.** A brand can have a separate headline font (`fonts.display`) and type settings
   (`type` in brand.json: heading weight, capitals and letter spacing; label font, capitals and spacing),
   edited under Typography, How type is set. Slides use them through CSS variables (`--head`, `--hw`,

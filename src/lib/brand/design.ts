@@ -63,7 +63,7 @@ export type DesignData = {
   logo: { wordmark: string; mark: string; wordmarkColour?: string; markColour?: string };
   /** How headings and labels are set, beyond the fonts. Empty when the deck design decides. */
   type: TypeSettings;
-  images: { id: string; file: string; orientation: string; alt: string; use: string; usedBy: number }[];
+  images: { id: string; file: string; orientation: string; alt: string; use: string; source?: string; usedBy: number }[];
   starters: string[];
   guide: string;
 };
@@ -107,12 +107,13 @@ export function designData(brandId: string): DesignData {
     fonts: (['display', 'sans', 'mono'] as const).flatMap((role) => (b.fonts[role] ? [{ role, ...b.fonts[role]! }] : [])),
     logo: b.svg,
     type: b.type ?? {},
-    images: b.images.map(({ id, file, orientation, alt, use }) => ({
+    images: b.images.map(({ id, file, orientation, alt, use, source }) => ({
       id,
       file,
       orientation,
       alt,
       use,
+      ...(source ? { source } : {}),
       usedBy: decks.filter((d) => d.slides.some((s) => imagesIn(s).includes(id))).length,
     })),
     starters: b.starters,
@@ -176,7 +177,7 @@ type RawBrand = {
   };
   logo: { wordmark: string; mark: string; wordmarkColour?: string; markColour?: string };
   type?: TypeSettings;
-  images: { id: string; file: string; orientation: string; alt: string; use: string }[];
+  images: { id: string; file: string; orientation: string; alt: string; use: string; source?: string }[];
   starters: string[];
 };
 
@@ -314,7 +315,7 @@ export function replaceFont(
 }
 
 /** Add an uploaded photograph to the image library, with the notes the agent picks it by. */
-export function addImage(brandId: string, buf: Buffer, alt: string, use: string): DesignData {
+export function addImage(brandId: string, buf: Buffer, alt: string, use: string, source?: string): DesignData {
   const { file, raw, publicDir } = brandFiles(brandId);
   if (raw.images.length >= MAX_IMAGES) throw new AssetError(`The library holds up to ${MAX_IMAGES} images. Remove one first.`);
   if (buf.length > 10_000_000) throw new AssetError('That image is too large. Use one under 10 MB.');
@@ -342,7 +343,14 @@ export function addImage(brandId: string, buf: Buffer, alt: string, use: string)
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   fs.writeFileSync(dest, buf, { flag: 'wx' });
 
-  raw.images.push({ id, file: rel, orientation: orientationOf(info.width, info.height), alt: description, use: use.trim() });
+  raw.images.push({
+    id,
+    file: rel,
+    orientation: orientationOf(info.width, info.height),
+    alt: description,
+    use: use.trim(),
+    ...(source ? { source: source.slice(0, 120) } : {}),
+  });
   return commit(brandId, file, raw);
 }
 
@@ -390,7 +398,7 @@ export function snapshotBrand(brandId: string) {
   fs.rmSync(keep, { recursive: true, force: true });
   fs.mkdirSync(keep, { recursive: true });
   for (const f of ['brand.json', 'BRAND.md']) fs.copyFileSync(path.join(dir, f), path.join(keep, f));
-  for (const sub of ['logo', 'fonts']) {
+  for (const sub of ['logo', 'fonts', 'images']) {
     const from = path.join(publicDir, sub);
     if (fs.existsSync(from)) fs.cpSync(from, path.join(keep, `public-${sub}`), { recursive: true });
   }
@@ -404,11 +412,10 @@ export function restoreSnapshot(brandId: string): DesignData {
   const { dir, file, publicDir } = brandFiles(brandId);
   const keep = path.join(dir, BEFORE);
   if (!fs.existsSync(path.join(keep, 'brand.json'))) throw new DesignError('There is nothing to undo.');
-  for (const sub of ['logo', 'fonts']) {
+  for (const sub of ['logo', 'fonts', 'images']) {
     const saved = path.join(keep, `public-${sub}`);
-    if (!fs.existsSync(saved)) continue;
     fs.rmSync(path.join(publicDir, sub), { recursive: true, force: true });
-    fs.cpSync(saved, path.join(publicDir, sub), { recursive: true });
+    if (fs.existsSync(saved)) fs.cpSync(saved, path.join(publicDir, sub), { recursive: true });
   }
   writeAtomic(path.join(dir, 'BRAND.md'), fs.readFileSync(path.join(keep, 'BRAND.md'), 'utf8'));
   const raw = JSON.parse(fs.readFileSync(path.join(keep, 'brand.json'), 'utf8')) as RawBrand;

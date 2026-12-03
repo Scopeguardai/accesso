@@ -1349,6 +1349,11 @@ export default function DesignView({
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={`${saved.assetBase}/${img.file}`} alt={img.alt} loading="lazy" />
                 <figcaption>
+                  {img.source && (
+                    <p className="ds-img-source">
+                      From the {img.source.replace(/^Brand guidelines/, 'brand guidelines')}. Check its licence before using it with clients.
+                    </p>
+                  )}
                   <label>
                     <span>What it shows</span>
                     <input
@@ -1561,7 +1566,7 @@ function AppliedCard({
   onUndo: () => void;
   onClose: () => void;
 }) {
-  const a: Applied = imp.applied;
+  const a: Applied = { ...imp.applied, photos: imp.applied.photos ?? [] };
   const hasDisplay = a.fonts.some((f) => f.role === 'display');
   const weight = (w: string) => (w.includes(' ') ? 'every weight' : `weight ${w}`);
   return (
@@ -1625,6 +1630,32 @@ function AppliedCard({
           <dt>Deck design</dt>
           <dd>
             {LOOK_INFO[a.design.look].name}, with a {a.design.cover} cover and {a.design.corners} corners. {a.design.why}
+          </dd>
+        </div>
+        <div>
+          <dt>Photos</dt>
+          <dd>
+            {a.photos.length === 0 ? (
+              <span>None: the guidelines have no brand photography to take.</span>
+            ) : (
+              <>
+                <span className="ds-applied-photos">
+                  {a.photos.map((p) => {
+                    const img = saved.images.find((i) => i.id === p.image);
+                    return img ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img key={p.image} src={`${saved.assetBase}/${img.file}`} alt={img.alt} title={`${img.alt} (page ${p.page})`} loading="lazy" />
+                    ) : null;
+                  })}
+                </span>
+                <span>
+                  {a.photos.length === 1 ? 'One photo' : `${a.photos.length} photos`} added to Images, from{' '}
+                  {[...new Set(a.photos.map((p) => p.page))].length === 1 ? 'page' : 'pages'} {[...new Set(a.photos.map((p) => p.page))].join(', ')}, each
+                  described for the agent. Photos in guidelines are sometimes licensed only for the guidelines: check before
+                  using them with clients.
+                </span>
+              </>
+            )}
           </dd>
         </div>
         {a.tagline && (

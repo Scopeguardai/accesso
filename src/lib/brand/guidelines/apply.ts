@@ -1,4 +1,5 @@
-import { COLOUR_ROLES, removeDisplayFont, replaceFont, replaceLogo, setFromGuidelines, snapshotBrand, type ColourRole } from '../design';
+import { MAX_IMAGES } from '../assets';
+import { addImage, COLOUR_ROLES, removeDisplayFont, replaceFont, replaceLogo, setFromGuidelines, snapshotBrand, type ColourRole } from '../design';
 import { loadBrand } from '../load';
 import { HEADINGS } from '../looks';
 import { unionBox, type Shape } from '../pdf-graphics';
@@ -7,6 +8,7 @@ import type { Applied } from './applied';
 import type { Decision } from './decision';
 import { downloadGoogleFont, findGoogleFont, type GoogleFamily } from './fonts';
 import { svgOf, type Candidate, type Reading } from './read';
+import type { Photo } from './photos';
 import { pictureCrop } from './render';
 
 /**
@@ -68,6 +70,7 @@ export async function applyDecision(
   bytes: Uint8Array,
   checked: Map<string, GoogleFamily | null>,
   step: (text: string) => void,
+  photos: Photo[] = [],
 ): Promise<Applied> {
   const notes = [...d.notes];
   snapshotBrand(brandId);
@@ -146,8 +149,27 @@ export async function applyDecision(
     guide: d.guide,
   });
 
+  // Photos: each added to the image library, marked with the page it came from.
+  const added: Applied['photos'] = [];
+  if (d.photos.length) step('Adding the photos');
+  for (const pick of d.photos) {
+    const photo = photos.find((p) => p.id === pick.id);
+    if (!photo) continue;
+    if (loadBrand(brandId).images.length >= MAX_IMAGES) {
+      notes.push(`The image library is full (${MAX_IMAGES} images), so ${d.photos.length - added.length} photos were not added.`);
+      break;
+    }
+    try {
+      const data = addImage(brandId, photo.jpeg, pick.alt, pick.use, `Brand guidelines, page ${photo.page}`);
+      added.push({ image: data.images[data.images.length - 1].id, page: photo.page });
+    } catch (err) {
+      notes.push(`A photo from page ${photo.page} could not be added: ${(err as Error).message}`);
+    }
+  }
+
   return {
     summary: d.summary,
+    photos: added,
     pages: reading.pageCount,
     logo: { page: d.logo.page, why: d.logo.why, colour: !!logo.colour, symbol },
     palettes: d.palettes.map((p) => ({ label: p.label, page: p.page, colours: p.colours })),

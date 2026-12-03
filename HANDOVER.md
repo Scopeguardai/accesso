@@ -83,6 +83,10 @@ here (no API key)**, so its choices on real guidelines are untested. Known limit
 text rather than drawn is not found as a drawing; a logo that is a placed picture is traced from the page
 render; gradients in logos are lost; commercial fonts get a free stand-in until their files are uploaded;
 the old one-colour logo gallery for PDFs is gone (websites keep it). Website links keep the old proposal flow.
+Photos (added later the same evening): extracted whole with unpdf `extractImages`, filtered (under 400 px,
+plain blocks, mostly transparent, repeats by fingerprint), offered to the agent as contact sheets, added to
+Images with `source: "Brand guidelines, page N"` and a licence reminder on screen; Undo restores the image
+folder. Graphics (patterns, icons, illustrations) are not extracted yet: there is nowhere to keep or use them.
 
 ## PowerPoint export (3 December)
 
