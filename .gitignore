@@ -18,6 +18,9 @@ AGENTS.md
 brands/*/import.json
 brands/*/folder.json
 
+# Clients' PowerPoint templates: their own files, never committed
+brands/*/powerpoint/
+
 # Clients' brand folders: their own files, never committed
 data/sources/
 data/uploads-tmp/

@@ -24,7 +24,8 @@ First brand: **Fossefall**.
   the agent is doing or last did.
 - **Top bar.** The logo goes to the front page. The arrow beside the title switches presentation,
   starts a new one or opens the knowledge base; the title can be renamed in place. On
-  the right: desktop or phone size, History, Share (copies the link), open in a new tab,
+  the right: desktop or phone size, History, PowerPoint (downloads the deck on the brand's
+  template), Share (copies the link), open in a new tab,
   and the profile menu (your name and the brand).
 - **History.** The conversation with the agent slides in from the right: your requests,
   the steps the agent took (searches, sources read, slides written), its replies and
@@ -50,6 +51,17 @@ First brand: **Fossefall**.
   chosen gets Clean. The looks live at the end of `src/components/deck.css`; the choice is
   `design` in `brand.json` (`src/lib/brand/looks.ts`). The agent that studies example
   presentations also suggests the closest look.
+- **PowerPoint download, on the brand's own template.** Under Design system, PowerPoint template,
+  upload the client's .potx (or a .pptx built on it; kept in `brands/<brand>/powerpoint/`, never
+  committed). Voila reads its layouts and matches each of the thirteen slide types to one, by
+  layout names, Office layout types and the spaces each has for a title, text and pictures; a
+  person can change any match, with a sketch of each layout and a warning where content will not
+  fit. The PowerPoint button on a presentation builds a .pptx on that template: the template's own
+  slides are removed, every slide fills the placeholders of its matched layout (so text takes the
+  template's fonts, sizes and colours and the master brings the logo and backgrounds), pictures
+  are cropped to their spaces, slide numbers, footers and speaker notes are kept. Anything left
+  out is listed after the download. Nothing is positioned by hand, so the file edits normally in
+  PowerPoint. On screen, presentations keep the deck design. Code: `src/lib/powerpoint/`.
 - **One design system per brand** (`/design?brand=`). Three tabs in the top bar: Brand design
   (everything below), Presentation styles (`&tab=styles`) and Knowledge base (`&tab=knowledge`,
   `&entry=` opens an entry). Nothing is shared between brands. `/knowledge` links redirect here.

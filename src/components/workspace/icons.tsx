@@ -106,6 +106,11 @@ export const IconLink = () => (
     <path d="M8.5 11.5a3 3 0 004.2 0l2.3-2.3a3 3 0 00-4.2-4.2l-.8.8M11.5 8.5a3 3 0 00-4.2 0L5 10.8A3 3 0 009.2 15l.8-.8" />
   </Icon>
 );
+export const IconDownload = () => (
+  <Icon>
+    <path d="M10 4v8.5M6.5 9l3.5 3.5L13.5 9M4.5 15.5h11" />
+  </Icon>
+);
 export const IconExternal = () => (
   <Icon>
     <path d="M11.5 4.5h4v4M15.5 4.5L9 11M13.5 11.5v4h-9v-9h4" />

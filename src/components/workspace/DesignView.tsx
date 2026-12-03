@@ -7,6 +7,7 @@ import type { ColourRole, DesignData } from '@/lib/brand/design';
 import type { ImportState } from '@/lib/brand/import';
 import { CORNERS, COVERS, HEADINGS, LOOK_INFO, LOOKS, type Design } from '@/lib/brand/looks';
 import BrandFolder from './BrandFolder';
+import PowerPointTemplate from './PowerPointTemplate';
 import { sendGuidelines } from './folder-upload';
 import { useAutosize } from './Composer';
 import './design.css';
@@ -38,6 +39,7 @@ const SECTIONS = [
   ['folder', 'Brand folder'],
   ['details', 'Brand details'],
   ['deck', 'Deck design'],
+  ['powerpoint', 'PowerPoint template'],
   ['logo', 'Logo'],
   ['colours', 'Colour palettes'],
   ['type', 'Typography'],
@@ -896,6 +898,8 @@ export default function DesignView({
             {draft.design.cover !== 'dark' && ' A logo in its own colours shows best on a light cover.'}
           </p>
         </section>
+
+        <PowerPointTemplate brandId={saved.id} brandName={saved.name} />
 
         <section id="ds-logo" className="ds-sec">
           <h2>Logo</h2>

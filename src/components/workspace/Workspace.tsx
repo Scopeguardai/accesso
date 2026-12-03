@@ -25,6 +25,7 @@ import {
   IconCheck,
   IconClose,
   IconDesktop,
+  IconDownload,
   IconExternal,
   IconHistory,
   IconLink,
@@ -125,6 +126,8 @@ export default function Workspace({
   const [pane, setPane] = useState<'chat' | 'preview'>('chat');
   const [kbTab, setKbTab] = useState<'facts' | 'styles'>(openKbTab ?? 'facts');
   const [copied, setCopied] = useState<'idle' | 'ok' | 'fail'>('idle');
+  const [pptBusy, setPptBusy] = useState(false);
+  const [pptNote, setPptNote] = useState<{ tone: 'ok' | 'note' | 'error'; text: string; lines?: string[]; setup?: boolean } | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -290,6 +293,48 @@ export default function Workspace({
     if (window.matchMedia('(max-width: 1099px)').matches) setHistory(false);
   }, []);
 
+  /** Download the presentation as PowerPoint, built on the brand's template. */
+  async function downloadPowerPoint() {
+    if (!deck || pptBusy) return;
+    setPptBusy(true);
+    setPptNote(null);
+    try {
+      const res = await fetch(`/api/decks/${deck.id}/powerpoint`);
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        const text = data.error ?? 'The PowerPoint file could not be made. Try again.';
+        setPptNote({ tone: 'error', text, setup: /template/i.test(text) });
+        return;
+      }
+      const blob = await res.blob();
+      const named = /filename\*=UTF-8''([^;]+)/i.exec(res.headers.get('Content-Disposition') ?? '')?.[1];
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = named ? decodeURIComponent(named) : 'Presentation.pptx';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      let lines: string[] = [];
+      try {
+        lines = JSON.parse(decodeURIComponent(res.headers.get('X-Voila-Notes') ?? '%5B%5D')) as string[];
+      } catch {
+        /* no notes */
+      }
+      if (lines.length) {
+        setPptNote({ tone: 'note', text: 'PowerPoint downloaded. Some content did not fit the template’s layouts:', lines });
+      } else {
+        setPptNote({ tone: 'ok', text: 'PowerPoint downloaded.' });
+        setTimeout(() => setPptNote((n) => (n?.tone === 'ok' ? null : n)), 4000);
+      }
+    } catch {
+      setPptNote({ tone: 'error', text: 'The PowerPoint file could not be downloaded. Check the connection and try again.' });
+    } finally {
+      setPptBusy(false);
+    }
+  }
+
   async function copyLink() {
     if (!deck) return;
     const ok = await copyText(`${window.location.origin}/d/${deck.id}`);
@@ -392,6 +437,17 @@ export default function Workspace({
               >
                 <IconHistory />
               </button>
+              <button
+                type="button"
+                className="btn-quiet"
+                onClick={downloadPowerPoint}
+                disabled={pptBusy || deck.slides.length === 0}
+                aria-label="Download as PowerPoint"
+                title="Download as PowerPoint, on the brand’s template"
+              >
+                <IconDownload />
+                <span className="top-text">{pptBusy ? 'Preparing…' : 'PowerPoint'}</span>
+              </button>
               <button type="button" className="btn-quiet" onClick={copyLink} aria-live="polite" title="Copy the link">
                 {copied === 'ok' ? <IconCheck /> : <IconLink />}
                 <span className="top-text">
@@ -459,6 +515,28 @@ export default function Workspace({
             <main className="cv-main">
               <Preview deck={deck} mode={mode} frameRef={frameRef} inView={inView} onInView={setInView} onGoto={goto} />
               <div className="dock">
+                {pptNote && (
+                  <div className="ppt-note" data-tone={pptNote.tone} role={pptNote.tone === 'error' ? 'alert' : 'status'}>
+                    <p>{pptNote.text}</p>
+                    {pptNote.lines && (
+                      <ul>
+                        {pptNote.lines.map((l) => (
+                          <li key={l}>{l}</li>
+                        ))}
+                      </ul>
+                    )}
+                    <div className="ppt-note-actions">
+                      {(pptNote.setup || pptNote.lines) && (
+                        <a href={`/design?brand=${encodeURIComponent(deck.brand)}#ds-powerpoint`}>
+                          {pptNote.setup ? 'Add the PowerPoint template' : 'Change which layouts are used'}
+                        </a>
+                      )}
+                      <button type="button" onClick={() => setPptNote(null)}>
+                        Close
+                      </button>
+                    </div>
+                  </div>
+                )}
                 {(line || suggestionCount > 0) && (
                   <p className="dock-line" data-tone={line?.tone}>
                     {line?.tone === 'working' && <span className="dot" data-status="generating" aria-hidden="true" />}

@@ -69,6 +69,24 @@ Key files added in this stretch: `src/lib/brand/{assets,design,create,import,imp
 - A logo with its own colours keeps them on every slide, dark ones included; offered but not built: colour on light backgrounds and one colour on dark, automatically. Logos found in PDFs come out in one colour. Typed (not outlined) wordmarks in a PDF are not found.
 - Decks are JSON files on one machine; agent runs live in the web process.
 
+## PowerPoint export (3 December)
+
+The owner asked for the "brand → shared slide types → presentations" framework, with each brand
+bringing its own PowerPoint template. Built: `src/lib/powerpoint/` (`template.ts` reads and
+matches layouts, `export.ts` builds the file, `slide-types.ts` is browser-safe), routes
+`/api/design/powerpoint` and `/api/decks/[id]/powerpoint`, the PowerPoint template section in
+`DesignView` (`PowerPointTemplate.tsx`) and the PowerPoint button in `Workspace.tsx`. Tested on
+three templates (standard Office layouts at 4:3, a custom 16:9 .potx with picture placeholders,
+the same with content placeholders) plus one with sections: every file passes the pptx skill's
+validator and renders in LibreOffice; `npm test` builds the sample deck on
+`scripts/fixtures/test-template.potx` (fictional). **Not opened in real PowerPoint yet, and not
+tried with a real client template.** Known limits: pictures that a layout has no space for are
+left out (listed after download); a plain Office template has no gallery layout, so a Pictures
+slide shows one picture; text is not shrunk to fit, so very long text in a small space can
+overflow; brands without a template cannot download PowerPoint (offered: a starter template
+generated from the brand's colours, fonts and logo). The on-screen deck design and the template
+are separate: changing one does not change the other.
+
 ## Hosting (Railway)
 
 The owner chose Railway on 3 December. `npm start` is now `scripts/start.mjs`: it requires

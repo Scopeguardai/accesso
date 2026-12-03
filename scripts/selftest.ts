@@ -28,6 +28,9 @@ import { parseEntry, serializeEntry } from '../src/lib/knowledge/format';
 import { createStyle, deleteStyle, listStyles, styleGuidance, styleInputSchema, updateStyle } from '../src/lib/knowledge/styles';
 import { createEntry, deleteEntry, EntryNotFound, entryInputSchema, entryUsage, updateEntry } from '../src/lib/knowledge/write';
 import { DECKS_DIR, KNOWLEDGE_DIR, ROOT } from '../src/lib/paths';
+import { buildPowerPoint } from '../src/lib/powerpoint/export';
+import { analyse, matchLayouts, readTemplateInfo, removeTemplate, saveMapping, saveTemplate } from '../src/lib/powerpoint/template';
+import { readPackage } from '../src/lib/powerpoint/ooxml';
 
 let passed = 0;
 const check = (name: string, fn: () => void) => {
@@ -504,6 +507,63 @@ void (async () => {
     }
     passed += 1;
     console.log('ok  example presentations are read slide by slide, and PDF slides can be looked at');
+  }
+  {
+    // A fictional template with its own layout names, picture spaces and a sample slide to discard.
+    const bytes = new Uint8Array(fs.readFileSync(path.join(ROOT, 'scripts', 'fixtures', 'test-template.potx')));
+    const { layouts, size } = analyse(readPackage(bytes));
+    const byName = (n: string) => layouts.find((l) => l.name === n)!.file;
+    const mapping = matchLayouts(layouts, size);
+    assert.equal(mapping.cover, byName('Cover'));
+    assert.equal(mapping.section, byName('Divider'));
+    assert.equal(mapping.list, byName('Text'));
+    assert.equal(mapping.split, byName('Image Right'));
+    assert.equal(mapping.gallery, byName('Three Images'));
+    assert.equal(mapping.photo, byName('Full Bleed Photo'));
+    assert.equal(mapping.closing, byName('End'));
+
+    const deck = readDeck('sample-fossefall')!;
+    const out = await buildPowerPoint({ ...deck, slides: deck.slides.map((x, i) => (i === 1 ? { ...x, notes: 'Say <this> & that.' } : x)) }, { bytes, mapping });
+    const { unzipSync, strFromU8 } = await import('fflate');
+    const files = unzipSync(out.bytes);
+    const text = (p: string) => strFromU8(files[p]);
+    const types = text('[Content_Types].xml');
+    assert.match(types, /presentationml\.presentation\.main\+xml/, 'a template must download as a presentation');
+    assert.doesNotMatch(types, /template\.main\+xml/);
+    const pres = text('ppt/presentation.xml');
+    assert.equal((pres.match(/<p:sldId /g) ?? []).length, deck.slides.length);
+    const slides = Object.keys(files).filter((f) => /^ppt\/slides\/slide\d+\.xml$/.test(f));
+    assert.equal(slides.length, deck.slides.length, 'the template’s own sample slide is removed');
+    for (const sl of slides) {
+      assert.ok(types.includes(`PartName="/${sl}"`), `${sl} has no content type`);
+      const rels = text(sl.replace('slides/', 'slides/_rels/') + '.rels');
+      for (const [, target] of rels.matchAll(/Target="([^"]+)"/g)) {
+        assert.ok(files[path.posix.normalize(path.posix.join('ppt/slides', target))], `${sl} points to missing ${target}`);
+      }
+    }
+    assert.ok(Object.keys(files).some((f) => /^ppt\/media\/voila-\d+\.(jpeg|png)$/.test(f)), 'pictures are included');
+    const all = slides.map(text).join('');
+    assert.ok(all.includes(deck.title.replace(/&/g, '&amp;').replace(/'/g, "'").slice(0, 20)), 'the cover carries the title');
+    assert.ok(Object.keys(files).some((f) => f.startsWith('ppt/notesSlides/') && text(f).includes('Say &lt;this&gt; &amp; that.')), 'speaker notes are written');
+    assert.ok(!all.includes('>Example<'), 'no sample text from the template is left');
+
+    // Saving a template to a brand, changing a match, refusing what is not a template.
+    const id = createBrand({ name: 'Template Test', tagline: '', website: '' });
+    try {
+      const info = saveTemplate(id, bytes, 'Nordhavn.potx');
+      assert.equal(info.ext, 'potx');
+      assert.equal(saveMapping(id, { list: byName('Image Right') }).mapping.list, byName('Image Right'));
+      assert.throws(() => saveMapping(id, { list: 'ppt/slideLayouts/nope.xml' }), /not in the template/);
+      assert.throws(() => saveTemplate(id, bytes, 'macros.potm'), /macros/);
+      assert.throws(() => saveTemplate(id, new TextEncoder().encode('not a zip'), 'x.pptx'), /could not be opened/);
+      removeTemplate(id);
+      assert.equal(readTemplateInfo(id), null);
+    } finally {
+      deleteBrand(id);
+      for (const t of listTrash().filter((x) => x.brandId === id)) fs.rmSync(path.join(TRASH_DIR, t.id), { recursive: true, force: true });
+    }
+    passed += 1;
+    console.log('ok  a brand’s PowerPoint template is matched to the slide types and filled to make a valid download');
   }
   console.log(`\n${passed} checks passed`);
 })().catch((err) => {
