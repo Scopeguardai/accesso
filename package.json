@@ -1,12 +1,12 @@
 {
   "name": "accesso",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "dev:sync": "node scripts/dev-sync.mjs",
     "build": "next build",
-    "start": "next start",
+    "start": "node scripts/start.mjs",
     "typecheck": "tsc --noEmit",
     "test": "tsx scripts/selftest.ts"
   },
@@ -28,5 +28,8 @@
     "@types/react-dom": "^19.3.0",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

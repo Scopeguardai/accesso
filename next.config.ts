@@ -8,6 +8,11 @@ const config: NextConfig = {
     // would silently cut off larger fonts, guidelines and brand-folder batches.
     proxyClientMaxBodySize: '70mb',
   },
+  // A built app only serves files that were in `public` at build time; brand files
+  // added later (new logos, fonts, photos) are read from disk by this route instead.
+  async rewrites() {
+    return { beforeFiles: [], afterFiles: [], fallback: [{ source: '/brands/:path*', destination: '/brand-files/:path*' }] };
+  },
 };
 
 export default config;

@@ -69,6 +69,19 @@ Key files added in this stretch: `src/lib/brand/{assets,design,create,import,imp
 - A logo with its own colours keeps them on every slide, dark ones included; offered but not built: colour on light backgrounds and one colour on dark, automatically. Logos found in PDFs come out in one colour. Typed (not outlined) wordmarks in a PDF are not found.
 - Decks are JSON files on one machine; agent runs live in the web process.
 
+## Hosting (Railway)
+
+The owner chose Railway on 3 December. `npm start` is now `scripts/start.mjs`: it requires
+`ACCESSO_PASSWORD`, keeps brands, knowledge, decks and brand files on the attached volume through
+symlinks, and starts `next start` on `$PORT`. Brand files added after the build are served by
+`/brand-files/...` via a fallback rewrite for `/brands/...`. Tested locally with a production
+build and a fake volume: sign-in, new brand, image upload and serving, survival across a fresh
+copy of the app on the same disk, delete and restore. **Not tested on Railway itself**, and the
+agent has never run in a production build. Railway's Free plan gives 0.5 GB of memory and a
+0.5 GB volume, likely too small once the agent runs; Hobby ($5/month) is the fallback. Railway's
+`railway.json` config files stopped being read on 1 December 2026, so there is no config file:
+Railpack's defaults are used. The Codespace remains the place to build and try changes.
+
 ## Dev server and stale data
 
 After a change to how brands are loaded, the running dev server once served old brand data to

@@ -117,6 +117,25 @@ npm run typecheck
 npm run build
 ```
 
+### Hosting on Railway (or any server)
+
+`npm run build` then `npm start` runs the app for real. `npm start` (`scripts/start.mjs`):
+
+- refuses to start without `ACCESSO_PASSWORD`, so a hosted copy is never open to anyone;
+- when a storage disk is attached (Railway sets `RAILWAY_VOLUME_MOUNT_PATH`; elsewhere set
+  `VOILA_DATA_DIR`), keeps `brands/`, `knowledge/`, `data/` and `public/brands/` on that disk
+  and points the app's folders at it. The first start copies in what ships with the app;
+  later starts refresh only `brands/_starter` and `knowledge/README.md`. Without a disk,
+  everything made on the server is lost when it restarts.
+
+A built app only serves files that were in `public/` when it was built, so brand files added
+later (logos, fonts, photos) are served by `src/app/brand-files/[...path]/route.ts` through a
+fallback rewrite in `next.config.ts`.
+
+On Railway: deploy the GitHub repository (Railpack runs `npm run build` and `npm start` with no
+config file), add the variables `ANTHROPIC_API_KEY` and `ACCESSO_PASSWORD`, attach a volume
+(any mount path, e.g. `/data`), and generate a domain under Settings → Networking.
+
 ## How it fits together
 
 ```
