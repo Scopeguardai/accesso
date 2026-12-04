@@ -329,8 +329,35 @@
   font-size: 0.875rem;
 }
 
-.lp .lp-trash {
+.lp .lp-trash,
+.lp .lp-move {
   margin-top: 2.5rem;
+}
+
+.lp .lp-move > .lp-hint {
+  max-width: 62ch;
+  margin-top: 0.5rem;
+}
+
+.lp .lp-move-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.lp .lp-move-actions label {
+  cursor: pointer;
+}
+
+.lp .lp-move-actions label:focus-within {
+  outline: 2px solid var(--accent, currentColor);
+  outline-offset: 2px;
+}
+
+.lp .lp-move-actions .is-busy {
+  cursor: progress;
+  opacity: 0.7;
 }
 
 .lp .lp-trash ul {

@@ -173,3 +173,15 @@ brand folder in pieces and is read from there (`folderFile`). Keep any new uploa
 - A Claude project package (seven Markdown files: instructions, product guide, brand setup
   guide, brief template, deck checklist, client register, technical reference).
 - The Claude plugin in `plugin/` (new-deck, add-client, content-flow, deck-review).
+
+## Moving to Railway (4 December)
+
+The codespace kept stopping: it was created with a 30-minute idle timeout (the account default is
+now 240 minutes, but that only applies to new codespaces) and using the app on its forwarded port
+does not count as activity. The owner chose Railway. Brands made in the codespace exist only there,
+so `src/lib/backup.ts` with `/api/backup` and `/api/backup/restore` (home page, Move your work)
+carries them across. Tested with a production build started by `scripts/start.mjs` on an empty
+storage disk with a password: restored five brands and two presentations, replaced brands went to
+Recently deleted, unsafe paths and undo copies in the zip were skipped, a 26 MB backup arrived in
+four pieces, and the restored brand files and decks displayed.
+

@@ -183,7 +183,17 @@ fallback rewrite in `next.config.ts`.
 
 On Railway: deploy the GitHub repository (Railpack runs `npm run build` and `npm start` with no
 config file), add the variables `ANTHROPIC_API_KEY` and `ACCESSO_PASSWORD`, attach a volume
-(any mount path, e.g. `/data`), and generate a domain under Settings → Networking.
+(any mount path, e.g. `/data`), and generate a domain under Settings → Networking. Railway's
+trial is 30 days; after that the Hobby plan (about $5 a month) keeps the app always on, while the
+Free plan puts it to sleep when idle.
+
+**Moving work between copies** (home page, Move your work): `GET /api/backup` downloads every
+brand except `_starter` as one zip (`src/lib/backup.ts`: the brand pack without undo copies or
+drafts, its public files, knowledge base, brand folder, examples and presentations, plus
+knowledge folders that belong to no brand). `POST /api/backup/restore` takes it back in 8 MB
+pieces (a codespace refuses requests over about 16 MB), checks every path, moves a brand that
+already exists to Recently deleted first, and unpacks one file at a time. No keys or passwords
+are in a backup.
 
 ## How it fits together
 

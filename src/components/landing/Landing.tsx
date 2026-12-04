@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import VoilaLogo from '@/components/VoilaLogo';
 import { sendGuidelines, uploadToFolder } from '@/components/workspace/folder-upload';
 import '@/components/workspace/workspace.css';
@@ -66,6 +66,8 @@ export default function Landing({
   const [removing, setRemoving] = useState('');
   const [listError, setListError] = useState<{ id: string; text: string } | null>(null);
   const [notice, setNotice] = useState('');
+  const [backupStep, setBackupStep] = useState('');
+  const [backupError, setBackupError] = useState('');
   const [way, setWay] = useState<Way>('hand');
   const [name, setName] = useState('');
   const [link, setLink] = useState('');
@@ -169,6 +171,66 @@ export default function Landing({
     } catch (err) {
       setListError({ id: item.id, text: (err as Error).message });
       setRemoving('');
+    }
+  }
+
+  // A restore reloads the page to show the brands it added; its report survives the reload.
+  useEffect(() => {
+    try {
+      const saved = sessionStorage.getItem('voila-restored');
+      if (saved) {
+        sessionStorage.removeItem('voila-restored');
+        setNotice(saved);
+      }
+    } catch {
+      /* storage unavailable: the brands still show */
+    }
+  }, []);
+
+  async function restoreBackup(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setBackupError('');
+    setNotice('');
+    const PIECE = 8_000_000;
+    const count = Math.max(1, Math.ceil(file.size / PIECE));
+    const upload = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('');
+    try {
+      let data: Record<string, unknown> = {};
+      for (let i = 0; i < count; i++) {
+        setBackupStep(count > 1 ? `Uploading ${i + 1} of ${count}…` : 'Uploading…');
+        if (i === count - 1) setBackupStep('Restoring…');
+        const form = new FormData();
+        form.set('upload', upload);
+        form.set('index', String(i));
+        form.set('count', String(count));
+        form.set('piece', file.slice(i * PIECE, (i + 1) * PIECE), 'piece');
+        const res = await fetch('/api/backup/restore', { method: 'POST', body: form });
+        data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(String(data.error ?? 'The backup could not be restored. Try again.'));
+      }
+      const restored = (data.brands as { name: string; replaced: boolean }[]) ?? [];
+      const replaced = restored.filter((b) => b.replaced).map((b) => b.name);
+      const decks = Number(data.decks ?? 0);
+      const message =
+        `Restored ${plural(restored.length, 'brand', 'brands')}` +
+        (decks ? ` and ${plural(decks, 'presentation', 'presentations')}` : '') +
+        '.' +
+        (replaced.length === 1
+          ? ` The ${replaced[0]} that was here is under Recently deleted.`
+          : replaced.length
+            ? ` The ${plural(replaced.length, 'brand', 'brands')} with the same names that were here are under Recently deleted.`
+            : '');
+      try {
+        sessionStorage.setItem('voila-restored', message);
+      } catch {
+        /* the brands still show */
+      }
+      window.location.reload();
+    } catch (err) {
+      setBackupError((err as Error).message);
+      setBackupStep('');
     }
   }
 
@@ -463,6 +525,35 @@ export default function Landing({
               </li>
             ))}
           </ul>
+        </section>
+
+        <section aria-labelledby="lp-move" className="lp-move">
+          <h2 id="lp-move">Move your work</h2>
+          <p className="lp-hint">
+            Download every brand with its files, knowledge base and presentations as one backup file, then restore it in
+            another copy of Voila to carry on there. Keys and passwords are not included. A brand that is already there
+            with the same name moves to Recently deleted, so nothing is lost.
+          </p>
+          <div className="lp-move-actions">
+            <a className="btn-quiet" href="/api/backup" download>
+              Download a backup
+            </a>
+            <label className={`btn-quiet${backupStep ? ' is-busy' : ''}`}>
+              {backupStep || 'Restore a backup'}
+              <input
+                type="file"
+                accept=".zip,application/zip"
+                className="sr-only"
+                disabled={!!backupStep}
+                onChange={restoreBackup}
+              />
+            </label>
+          </div>
+          {backupError && (
+            <p className="lp-error" role="alert">
+              {backupError}
+            </p>
+          )}
         </section>
 
         {trash.length > 0 && (
