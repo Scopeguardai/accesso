@@ -62,6 +62,12 @@ if (STORE) {
 
 const npx = process.platform === 'win32' ? 'npx.cmd' : 'npx';
 const port = process.env.PORT || '3000';
-const server = spawn(npx, ['next', 'start', '-p', port, '-H', '0.0.0.0'], { cwd: ROOT, stdio: 'inherit' });
-for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => server.kill(signal));
-server.on('exit', (code) => process.exit(code ?? 0));
+if (process.env.VOILA_MODE === 'preview') {
+  // A preview copy: follows a GitHub branch and shows changes within half a minute (scripts/preview.mjs).
+  const { runPreview } = await import('./preview.mjs');
+  await runPreview({ root: ROOT, port });
+} else {
+  const server = spawn(npx, ['next', 'start', '-p', port, '-H', '0.0.0.0'], { cwd: ROOT, stdio: 'inherit' });
+  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => server.kill(signal));
+  server.on('exit', (code) => process.exit(code ?? 0));
+}

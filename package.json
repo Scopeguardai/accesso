@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "dev:sync": "node scripts/dev-sync.mjs",
-    "build": "next build",
+    "build": "node scripts/build.mjs",
     "start": "node scripts/start.mjs",
     "typecheck": "tsc --noEmit",
     "test": "tsx scripts/selftest.ts"
