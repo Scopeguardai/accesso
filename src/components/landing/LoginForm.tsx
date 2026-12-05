@@ -1,7 +1,6 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
-import VoilaLogo from '@/components/VoilaLogo';
 import '@/components/workspace/workspace.css';
 import './landing.css';
 
@@ -36,9 +35,6 @@ export default function LoginForm({ next }: { next: string }) {
   return (
     <main className="ws lp lp-login">
       <form className="lp-login-card" onSubmit={signIn} noValidate>
-        <span className="lp-logo">
-          <VoilaLogo />
-        </span>
         <h1>Sign in</h1>
         <p className="lp-sub">Presentations in your clients&rsquo; brands, written and designed by an agent.</p>
         <label className="lp-field">

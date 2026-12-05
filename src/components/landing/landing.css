@@ -8,7 +8,7 @@
 .lp .lp-top {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   height: var(--bar-h);
   padding: 0 clamp(1rem, 4vw, 2.5rem);
   border-bottom: 1px solid var(--line);
@@ -401,7 +401,7 @@
 }
 
 .lp .lp-login-card h1 {
-  margin-top: 0.75rem;
+  margin-top: 0;
   font-size: 1.5rem;
 }
 
