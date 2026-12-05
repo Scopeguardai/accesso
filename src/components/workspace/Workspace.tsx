@@ -8,7 +8,6 @@ import type { Brief, Deck } from '@/lib/deck/schema';
 import type { DeckSummary } from '@/lib/deck/store';
 import type { KnowledgeSummary } from '@/lib/knowledge/format';
 import type { BrandOption } from '@/lib/workspace';
-import VoilaLogo from '@/components/VoilaLogo';
 import { ClockProvider } from './clock';
 import Composer from './Composer';
 import { copyText } from './copy';
@@ -349,8 +348,9 @@ export default function Workspace({
     <ClockProvider renderedAt={renderedAt}>
       <div className="ws cv" data-view={section} data-pane={section === 'knowledge' ? pane : undefined}>
         <header className="top">
-          <Link href="/" className="top-home" aria-label="All brands" title="All brands">
-            <VoilaLogo />
+          <Link href="/" className="top-home" aria-label="All brands">
+            <span className="label-long">All brands</span>
+            <span className="label-short">Brands</span>
           </Link>
 
           {deck ? (

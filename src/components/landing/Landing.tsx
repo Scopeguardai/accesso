@@ -2,7 +2,6 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import VoilaLogo from '@/components/VoilaLogo';
 import { sendGuidelines, uploadToFolder } from '@/components/workspace/folder-upload';
 import '@/components/workspace/workspace.css';
 import './landing.css';
@@ -247,9 +246,6 @@ export default function Landing({
   return (
     <div className="ws lp">
       <header className="lp-top">
-        <span className="lp-logo">
-          <VoilaLogo />
-        </span>
         {signIn ? (
           <button type="button" className="btn-quiet" onClick={signOut}>
             Sign out
