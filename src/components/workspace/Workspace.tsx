@@ -349,7 +349,7 @@ export default function Workspace({
       <div className="ws cv" data-view={section} data-pane={section === 'knowledge' ? pane : undefined}>
         <header className="top">
           <Link href="/" className="top-home" aria-label="All brands">
-            <span className="label-long">All brands</span>
+            <span className="label-long">All brands (live test)</span>
             <span className="label-short">Brands</span>
           </Link>
 
